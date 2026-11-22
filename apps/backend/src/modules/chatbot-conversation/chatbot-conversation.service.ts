@@ -564,11 +564,29 @@ export class ChatbotConversationService {
         },
       )) as any;
 
+    // Chi phí dự kiến để chatbot báo cho bệnh nhân (không làm hỏng việc đặt lịch nếu lỗi)
+    let price: Awaited<
+      ReturnType<AppointmentService['estimateAppointmentPrice']>
+    > = null;
+    try {
+      price = await this.appointmentService.estimateAppointmentPrice(
+        dto.treatmentMethodId,
+        promotionCode,
+      );
+    } catch (err: unknown) {
+      this.logger.warn(
+        `Estimate price error: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+
     return {
       success: true,
       appointmentId: createdAppointment.id,
       appointmentCode: createdAppointment.appointmentCode,
       appliedPromotionCode: promotionCode || null,
+      basePrice: price?.basePrice ?? null,
+      discountAmount: price?.discountAmount ?? null,
+      estimatedPrice: price?.estimatedPrice ?? null,
       patientName:
         createdAppointment.patientName ||
         createdAppointment.patient?.fullName ||

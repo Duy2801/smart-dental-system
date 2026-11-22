@@ -22,6 +22,12 @@ ENTRIES = [
         "text": "Quy định đặt lịch online: mỗi người khám có tối đa 3 lịch đang chờ xác nhận cùng lúc và tối đa 5 lịch trong 7 ngày. Không đặt trùng giờ với lịch khác của chính người khám, không đặt lại dịch vụ/phương pháp đang có lịch chưa hoàn tất. Đặt qua chat thực hiện cho từng người một; một tài khoản có thể đặt cho bản thân và người thân đã có hồ sơ.",
     },
     {
+        "id": "policy-booking-window",
+        "source": "chinh-sach",
+        "tags": ["đặt trước bao lâu", "đặt lịch xa", "tháng sau", "3 tháng sau", "đặt trước tối đa", "đặt lịch trước"],
+        "text": "Đặt lịch trước: phòng khám nhận đặt lịch online trong khoảng từ hôm nay đến 14 ngày tới (lịch chọn ngày hiển thị 15 ngày). Lịch xa hơn, ví dụ 1–4 tháng sau, chưa đặt online được; khách có thể đặt lại khi gần đến ngày hoặc gọi hotline để lễ tân hỗ trợ. Lịch tái khám do bác sĩ hẹn sẽ được lễ tân sắp xếp.",
+    },
+    {
         "id": "policy-booking-status",
         "source": "chinh-sach",
         "tags": ["đang chờ xác nhận", "xác nhận lịch", "trạng thái", "đã đặt chưa", "email xác nhận", "khi nào được xác nhận"],
@@ -31,7 +37,7 @@ ENTRIES = [
         "id": "policy-reschedule",
         "source": "chinh-sach",
         "tags": ["đổi lịch", "dời lịch", "chuyển lịch", "đổi giờ", "đổi ngày", "lùi lịch"],
-        "text": "Đổi lịch khám: chỉ đổi được lịch đang Chờ xác nhận hoặc Đã xác nhận, mỗi lịch đổi tối đa 1 lần và phải đổi trước giờ hẹn ít nhất 6 tiếng. Cách đổi: vào mục Đặt lịch khám, mở lịch hẹn và bấm Đổi lịch, chọn ngày giờ còn trống. Quá hạn hoặc đã đổi 1 lần thì gọi hotline phòng khám để được hỗ trợ. Trợ lý chat chưa đổi lịch trực tiếp được.",
+        "text": "Đổi lịch khám: chỉ đổi được lịch đang Chờ xác nhận hoặc Đã xác nhận, mỗi lịch đổi tối đa 1 lần và phải đổi trước giờ hẹn ít nhất 6 tiếng. Cách đổi: vào mục Đặt lịch khám, mở lịch hẹn và bấm Đổi lịch, chọn ngày giờ còn trống trong 14 ngày tới. Quá hạn hoặc đã đổi 1 lần thì gọi hotline phòng khám để được hỗ trợ. Trợ lý chat chưa đổi lịch trực tiếp được.",
     },
     {
         "id": "policy-cancel",

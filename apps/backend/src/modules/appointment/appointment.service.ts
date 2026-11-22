@@ -54,6 +54,8 @@ const patientReschedulableStatuses: AppointmentStatus[] = [
 ];
 const patientRescheduleNoticeHours = 6;
 const noShowOnlineBookingBlockedThreshold = 3;
+/** Bệnh nhân tự đặt/đổi lịch online: tối đa hôm nay + 14 ngày (15 ngày hiện trên lịch chọn) */
+export const ONLINE_BOOKING_MAX_DAYS_AHEAD = 14;
 
 const appointmentInclude = {
   patient: {
@@ -271,6 +273,7 @@ export class AppointmentService {
     if (scheduledAt <= new Date()) {
       throw new BadRequestException('appointment.time_in_past');
     }
+    this.ensureWithinOnlineBookingWindow(scheduledAt);
 
     const endAt = new Date(
       scheduledAt.getTime() +
@@ -1939,6 +1942,9 @@ export class AppointmentService {
     if (scheduledAt <= new Date()) {
       throw new BadRequestException('appointment.time_in_past');
     }
+    if (input.bookingSource !== BookingSource.RECEPTIONIST) {
+      this.ensureWithinOnlineBookingWindow(scheduledAt);
+    }
 
     const [patient, doctor, treatmentMethod] = await Promise.all([
       input.patientId
@@ -2371,6 +2377,39 @@ ${promoNote}`
     }
   }
 
+  /**
+   * Chi phí dự kiến của một phương pháp (giá gốc trừ ưu đãi nếu mã hợp lệ).
+   * Chỉ để báo cho bệnh nhân lúc đặt lịch; báo giá chính thức sau khi bác sĩ khám.
+   */
+  async estimateAppointmentPrice(
+    treatmentMethodId: string,
+    promotionCode?: string | null,
+  ) {
+    const treatmentMethod = await this.prisma.treatmentMethod.findUnique({
+      where: { id: treatmentMethodId },
+      select: { id: true, basePrice: true },
+    });
+    if (!treatmentMethod) return null;
+    const basePrice = Number(treatmentMethod.basePrice);
+    let discountAmount = 0;
+    if (promotionCode?.trim()) {
+      try {
+        ({ discountAmount } = await this.resolveAppointmentPromotion({
+          code: promotionCode.trim().toUpperCase(),
+          serviceBasePrice: basePrice,
+          treatmentMethodId: treatmentMethod.id,
+        }));
+      } catch {
+        discountAmount = 0;
+      }
+    }
+    return {
+      basePrice,
+      discountAmount,
+      estimatedPrice: Math.max(0, basePrice - discountAmount),
+    };
+  }
+
   private async resolveAppointmentPromotion(input: {
     code: string;
     serviceBasePrice: number;
@@ -2785,7 +2824,7 @@ ${promoNote}`
     ].join('-');
     const baseToday = this.parseDateId(todayVnStr);
 
-    for (let index = 0; index < 15; index += 1) {
+    for (let index = 0; index <= ONLINE_BOOKING_MAX_DAYS_AHEAD; index += 1) {
       const date = new Date(baseToday.getTime() + index * 24 * 60 * 60 * 1000);
       const dateStr = this.formatDateId(date);
 
@@ -2970,6 +3009,25 @@ ${promoNote}`
 
   private getVnDate(date: Date) {
     return new Date(date.getTime() + AppointmentService.VN_TIMEZONE_OFFSET_MS);
+  }
+
+  /** Lịch đặt online chỉ trong khoảng hôm nay .. hôm nay + 14 ngày (theo ngày giờ VN) */
+  private ensureWithinOnlineBookingWindow(scheduledAt: Date) {
+    const todayVn = this.getVnDate(new Date());
+    const lastDay = Date.UTC(
+      todayVn.getUTCFullYear(),
+      todayVn.getUTCMonth(),
+      todayVn.getUTCDate() + ONLINE_BOOKING_MAX_DAYS_AHEAD,
+    );
+    const targetVn = this.getVnDate(scheduledAt);
+    const targetDay = Date.UTC(
+      targetVn.getUTCFullYear(),
+      targetVn.getUTCMonth(),
+      targetVn.getUTCDate(),
+    );
+    if (targetDay > lastDay) {
+      throw new BadRequestException('appointment.too_far_in_advance');
+    }
   }
 
   private dateGetDayOfWeek(date: Date) {

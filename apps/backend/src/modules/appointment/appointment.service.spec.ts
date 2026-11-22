@@ -344,6 +344,63 @@ describe('AppointmentService clinic-time rules', () => {
     ).rejects.toThrow('appointment.time_in_past');
   });
 
+  describe('online booking window (today + 14 days, VN time)', () => {
+    const baseInput = {
+      patientId: '11111111-1111-4111-8111-111111111111',
+      doctorId: '22222222-2222-4222-8222-222222222222',
+      treatmentMethodId: '33333333-3333-4333-8333-333333333333',
+      createdBy: 'patient-user-1',
+    };
+    const createAppointment = (input: Record<string, unknown>) =>
+      (
+        service as never as {
+          createAppointment: (
+            input: Record<string, unknown>,
+          ) => Promise<unknown>;
+        }
+      ).createAppointment(input);
+    const ensureWindow = (date: Date) =>
+      (
+        service as never as {
+          ensureWithinOnlineBookingWindow: (date: Date) => void;
+        }
+      ).ensureWithinOnlineBookingWindow(date);
+
+    it('accepts the last day of the window, even late in the evening', () => {
+      // Hôm nay (giả lập) 09/09 10:00 VN -> hạn cuối 23/09 theo giờ VN
+      expect(() =>
+        ensureWindow(new Date('2026-09-23T23:30:00+07:00')),
+      ).not.toThrow();
+    });
+
+    it('rejects a patient booking beyond 14 days', async () => {
+      await expect(
+        createAppointment({
+          ...baseInput,
+          scheduledAt: '2026-09-24T08:00:00+07:00',
+          bookingSource: 'PATIENT_APP',
+        }),
+      ).rejects.toThrow('appointment.too_far_in_advance');
+      await expect(
+        createAppointment({
+          ...baseInput,
+          scheduledAt: '2026-12-15T08:00:00+07:00',
+          bookingSource: 'PATIENT_APP',
+        }),
+      ).rejects.toThrow('appointment.too_far_in_advance');
+    });
+
+    it('lets the receptionist schedule further ahead (follow-up visits)', async () => {
+      await expect(
+        createAppointment({
+          ...baseInput,
+          scheduledAt: '2026-12-15T08:00:00+07:00',
+          bookingSource: 'RECEPTIONIST',
+        }),
+      ).rejects.not.toThrow('appointment.too_far_in_advance');
+    });
+  });
+
   it('rejects a concurrent second reschedule detected after taking the lock', async () => {
     const internals = service as never as Record<string, jest.Mock>;
     const stubs = [

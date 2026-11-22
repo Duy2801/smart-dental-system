@@ -379,7 +379,11 @@ def extract_requested_date(text: str) -> Optional[str]:
         month = int(date_match.group(2))
         year = int(date_match.group(3)) if date_match.group(3) else today.year
         try:
-            return datetime(year, month, day).strftime("%Y-%m-%d")
+            candidate = datetime(year, month, day)
+            # "15/1" nói vào tháng 11 là tháng 1 năm sau, không phải ngày đã qua
+            if not date_match.group(3) and candidate.date() < today.date() - timedelta(days=31):
+                candidate = datetime(year + 1, month, day)
+            return candidate.strftime("%Y-%m-%d")
         except ValueError:
             return None
 
@@ -406,6 +410,20 @@ def extract_requested_date(text: str) -> Optional[str]:
     if re.search(r"\b(ngay kia|ngay mot)\b", text_norm):
         return (today + timedelta(days=2)).strftime("%Y-%m-%d")
 
+    # "3 ngày nữa", "2 tuần sau", "3 hay 4 tháng sau" (lấy số lớn), "vài tháng nữa"
+    relative = re.search(
+        # (?<!thu ): "thứ 3 tuần sau" là một ngày trong tuần, không phải "3 tuần sau"
+        rf"(?<!thu )\b({_NUMBER_PATTERN})(?:\s*(?:hay|hoac|den|toi|-)\s*({_NUMBER_PATTERN}))?\s*(ngay|tuan|thang|nam)\s*(nua|sau|toi)\b",
+        text_norm,
+    )
+    if relative:
+        amount = max(_vi_number(relative.group(1)), _vi_number(relative.group(2) or relative.group(1)))
+        return _shift_date(today, amount, relative.group(3)).strftime("%Y-%m-%d")
+    # "sau 3 ngày", "khoảng 2 tuần nữa"
+    after = re.search(rf"\bsau ({_NUMBER_PATTERN}) (ngay|tuan|thang|nam)\b", text_norm)
+    if after:
+        return _shift_date(today, _vi_number(after.group(1)), after.group(2)).strftime("%Y-%m-%d")
+
     weekday = _requested_weekday(text_norm)
     if weekday is not None:
         next_week = bool(re.search(r"\btuan (sau|toi)\b", text_norm))
@@ -420,6 +438,19 @@ def extract_requested_date(text: str) -> Optional[str]:
         if re.search(r"\bcuoi tuan (sau|toi)\b", text_norm):
             days_ahead += 7
         return (today + timedelta(days=days_ahead)).strftime("%Y-%m-%d")
+
+    # "tuần sau", "tháng sau", "năm sau" không kèm thứ/ngày cụ thể
+    loose = re.search(r"\b(tuan|thang|nam) (sau|toi)\b", text_norm)
+    if loose:
+        return _shift_date(today, 1, loose.group(1)).strftime("%Y-%m-%d")
+
+    # "vào tháng 2", "tháng 3 năm sau" (chỉ nêu tháng): ngày 1 của tháng đó sắp tới
+    month_only = re.search(r"\bthang (\d{1,2})\b", text_norm)
+    if month_only and 1 <= int(month_only.group(1)) <= 12:
+        month = int(month_only.group(1))
+        if month != today.month:
+            year = today.year + (1 if month < today.month else 0)
+            return datetime(year, month, 1).strftime("%Y-%m-%d")
 
     # "ngày 25" (không nêu tháng): ngày 25 sắp tới
     day_only = re.search(r"\bngay (\d{1,2})\b(?! ?(thang|/|-|tuoi|lan|ngay))", text_norm)
@@ -437,6 +468,109 @@ def extract_requested_date(text: str) -> Optional[str]:
             if month > 12:
                 year, month = year + 1, 1
     return None
+
+
+_VI_NUMBERS = {
+    "mot": 1, "hai": 2, "ba": 3, "bon": 4, "tu": 4, "nam": 5, "sau": 6, "bay": 7,
+    "tam": 8, "chin": 9, "muoi": 10, "vai": 2,
+}
+_NUMBER_PATTERN = r"\d{1,2}|mot|hai|ba|bon|nam|sau|bay|tam|chin|muoi|vai"
+
+
+def _vi_number(token: str) -> int:
+    return int(token) if token.isdigit() else _VI_NUMBERS.get(token, 1)
+
+
+def _shift_date(base: datetime, amount: int, unit: str) -> datetime:
+    if unit == "ngay":
+        return base + timedelta(days=amount)
+    if unit == "tuan":
+        return base + timedelta(weeks=amount)
+    months = amount * (12 if unit == "nam" else 1)
+    month_index = base.month - 1 + months
+    year, month = base.year + month_index // 12, month_index % 12 + 1
+    last_day = [31, 29 if year % 4 == 0 and (year % 100 != 0 or year % 400 == 0) else 28,
+                31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]
+    return base.replace(year=year, month=month, day=min(base.day, last_day))
+
+
+# Khớp backend ONLINE_BOOKING_MAX_DAYS_AHEAD: đặt online tối đa hôm nay + 14 ngày
+ONLINE_BOOKING_MAX_DAYS_AHEAD = 14
+
+
+def booking_window_last_date() -> str:
+    return (datetime.now() + timedelta(days=ONLINE_BOOKING_MAX_DAYS_AHEAD)).strftime("%Y-%m-%d")
+
+
+def date_beyond_booking_window(date_iso: Optional[str]) -> bool:
+    return bool(date_iso) and str(date_iso) > booking_window_last_date()
+
+
+def asks_booking_window(text: str) -> bool:
+    """Khách hỏi được đặt lịch trước bao lâu ("đặt trước tối đa mấy ngày", "đặt xa được không")."""
+    norm = compact_text(text)
+    return bool(
+        re.search(
+            r"\b(dat|hen|book)( lich| hen| kham)?( kham)? (truoc|som|xa) (duoc )?(toi da )?"
+            r"(bao lau|may ngay|bao nhieu ngay|bao xa|may thang|may tuan|bao nhieu lau|duoc khong|khong)\b",
+            norm,
+        )
+        or re.search(r"\b(toi da|duoc) (dat|hen)( lich)? (truoc )?(bao lau|may ngay|bao nhieu ngay|bao xa)\b", norm)
+        or re.search(r"\bdat lich (xa|lau dai|dai han|truoc nhieu)\b", norm)
+    )
+
+
+def mentioned_unbookable_hour(text: str) -> Optional[str]:
+    """Giờ khách nêu nhưng ngoài 7h–20h ("6h sáng", "9h tối", "22h") -> "6h"; còn lại None."""
+    norm = normalize_text(text)
+    match = re.search(r"\b(\d{1,2})\s*(?:gio|h|g|:)\s*(\d{2}|ruoi)?(?!\w)", norm)
+    if not match:
+        return None
+    if extract_time_from_text(text):
+        return None
+    hour = int(match.group(1))
+    if hour > 23:
+        return None
+    return f"{hour}h" + (f"{match.group(2)}" if match.group(2) and match.group(2).isdigit() else "")
+
+
+def slot_has_passed(date_iso: str, time_hm: str) -> bool:
+    try:
+        return datetime.strptime(f"{date_iso} {time_hm}", "%Y-%m-%d %H:%M") <= datetime.now()
+    except (TypeError, ValueError):
+        return False
+
+
+def wants_earliest_date(text: str) -> bool:
+    return bool(re.search(r"\b(som nhat|gan nhat|cang som cang tot|ngay trong gan nhat|lich trong gan nhat|ngay nao cung duoc|luc nao cung duoc)\b", compact_text(text)))
+
+
+def requested_period(text: str) -> Optional[str]:
+    """Buổi khách muốn: "morning" (sáng), "afternoon" (chiều/tối)."""
+    lower = text.lower()
+    norm = compact_text(text)
+    if re.search(r"\bsáng\b", lower) or re.search(r"\bbuoi sang\b|\bsang (mai|nay|thu|chu nhat)\b", norm):
+        return "morning"
+    if re.search(r"\b(chiều|tối)\b", lower) or re.search(r"\bbuoi (chieu|toi)\b|\bchieu\b", norm):
+        return "afternoon"
+    return None
+
+
+def filter_slots_by_period(slots: List[str], period: Optional[str]) -> List[str]:
+    if period == "morning":
+        return [s for s in slots if s < "12:00"]
+    if period == "afternoon":
+        return [s for s in slots if s >= "12:00"]
+    return slots
+
+
+def booking_window_text(phone: Optional[str] = None) -> str:
+    contact = f"gọi hotline {phone}" if phone else "liên hệ hotline phòng khám"
+    return (
+        f"Dạ, phòng khám nhận đặt lịch online trước tối đa {ONLINE_BOOKING_MAX_DAYS_AHEAD} ngày, tức là đến hết "
+        f"{format_date_vi(booking_window_last_date())}. Lịch xa hơn (ví dụ 3–4 tháng sau) hiện chưa đặt online được; "
+        f"quý khách có thể đặt lại khi gần đến ngày, hoặc {contact} để lễ tân hỗ trợ ạ."
+    )
 
 
 _WEEKDAY_WORDS = {
@@ -497,7 +631,51 @@ def format_money(value: Any) -> str:
     try:
         return f"{int(float(value)):,}".replace(",", ".") + " VND"
     except (TypeError, ValueError):
-        return "Lien he"
+        return "Liên hệ"
+
+
+def _to_number(value: Any) -> Optional[float]:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def booking_price_text(
+    method: Optional[Dict[str, Any]],
+    booking_res: Optional[Dict[str, Any]] = None,
+) -> Optional[str]:
+    """Chi phí dự kiến: "1.350.000 VND (giá gốc 1.500.000 VND, Giảm 10% (Mã: ABC))".
+
+    Ưu tiên số tiền backend tính cho đúng lịch vừa tạo; chưa có thì lấy giá của phương pháp.
+    """
+    base = final = None
+    promo_text = None
+    if booking_res and _to_number(booking_res.get("estimatedPrice")) is not None:
+        final = _to_number(booking_res.get("estimatedPrice"))
+        base = _to_number(booking_res.get("basePrice"))
+        discount = _to_number(booking_res.get("discountAmount")) or 0
+        code = booking_res.get("appliedPromotionCode")
+        if discount > 0:
+            promo_text = f"đã giảm {format_money(discount)}" + (f" với mã {code}" if code else "")
+    elif method:
+        base = _to_number(method.get("basePrice"))
+        final = _to_number(method.get("finalPrice"))
+        if final is None:
+            final = base
+        if method.get("discountInfo"):
+            promo_text = str(method["discountInfo"])
+    if final is None:
+        return None
+    if final == 0:
+        return "Miễn phí"
+    text = format_money(final)
+    if base is not None and base > final:
+        text += f" (giá gốc {format_money(base)}" + (f", {promo_text}" if promo_text else "") + ")"
+    return text
+
+
+PRICE_NOTE = "Giá tham khảo, bác sĩ sẽ báo giá chính thức sau khi khám."
 
 
 def first_method(service: Dict[str, Any]) -> Dict[str, Any]:
@@ -1059,6 +1237,7 @@ def error_reply(error: str) -> str:
         "appointment.doctor_time_conflict": "Bác sĩ vừa chọn đã có lịch ở khung giờ này. Quý khách vui lòng chọn bác sĩ hoặc khung giờ khác.",
         "appointment.doctor_time_conflict_video": "Bác sĩ vừa chọn có lịch tư vấn online trùng khung giờ này. Quý khách vui lòng chọn bác sĩ hoặc khung giờ khác.",
         "appointment.time_in_past": "Thời gian khám đã qua. Quý khách vui lòng chọn ngày giờ sắp tới.",
+        "appointment.too_far_in_advance": "Phòng khám chỉ nhận đặt lịch online trong 14 ngày tới. Quý khách vui lòng chọn ngày gần hơn hoặc liên hệ hotline để lễ tân hỗ trợ.",
         "appointment.service_incomplete": "Người khám này đã có lịch cho dịch vụ/phương pháp này chưa hoàn tất. Quý khách vui lòng hoàn tất lịch hiện có trước khi đặt tiếp.",
         "appointment.pending_limit_reached": "Người khám này đã có tối đa 3 lịch đang chờ xác nhận. Quý khách vui lòng hủy/bớt lịch chờ, hoàn tất lịch hiện có, hoặc chọn người khám khác.",
         "appointment.seven_day_limit_reached": "Người khám này đã đặt tối đa 5 lịch trong 7 ngày. Quý khách vui lòng chọn thời gian xa hơn hoặc liên hệ lễ tân.",
@@ -1621,6 +1800,7 @@ def small_talk_reply(text: str, has_history: bool) -> Optional[ChatResponse]:
 # Quy định luôn gửi kèm cho LLM (không phụ thuộc RAG) — khớp với backend
 CLINIC_POLICY_BLOCK = """Quy định đặt lịch của phòng khám (luôn đúng):
 - Đặt online cần đăng nhập; đặt qua chat cho từng người một; mỗi người tối đa 3 lịch chờ xác nhận và 5 lịch trong 7 ngày.
+- Chỉ đặt online trước tối đa 14 ngày (hôm nay + 14 ngày). Lịch xa hơn (vd. 3–4 tháng sau) chưa đặt online được: đặt lại khi gần ngày hoặc gọi hotline.
 - Lịch mới đặt ở trạng thái Chờ xác nhận, phòng khám xác nhận sau. Nên đến trước 10–15 phút.
 - Đổi lịch: tối đa 1 lần, trước giờ hẹn ít nhất 6 tiếng, tại mục Đặt lịch khám → mở lịch hẹn → Đổi lịch. Hủy: gửi yêu cầu hủy trong chi tiết lịch hẹn. Trợ lý chưa tự đổi/hủy được.
 - Vắng mặt từ 3 lần: tạm không đặt online được, cần liên hệ lễ tân.
@@ -1985,6 +2165,46 @@ class BookingAgent:
         if typed_time:
             state.update({"time": typed_time})
 
+        # Ngày ngoài khoảng đặt online (3–4 tháng sau...) hoặc khách hỏi đặt trước được bao lâu
+        if typed_date and date_beyond_booking_window(typed_date):
+            state.update({"date": None, "time": None, "confirmBooking": None})
+            notes.append(booking_window_text())
+        elif asks_booking_window(user_msg):
+            notes.append(booking_window_text())
+
+        # Giờ khách nêu nằm ngoài giờ nhận khám ("6h sáng", "9h tối")
+        if not typed_time:
+            rejected_hour = mentioned_unbookable_hour(user_msg)
+            if rejected_hour:
+                notes.append(
+                    f"Dạ, {rejected_hour} nằm ngoài giờ nhận khám của phòng khám nên mình chưa ghi nhận giờ này; "
+                    "mình sẽ gửi các khung giờ còn trống để quý khách chọn ạ."
+                )
+        # Giờ hôm nay đã qua
+        if state.get("date") and state.get("time") and slot_has_passed(state["date"], state["time"]):
+            notes.append(f"Dạ, khung {state['time']} hôm nay đã qua rồi ạ.")
+            state.update({"time": None, "confirmBooking": None})
+
+        # "đổi sang cạo vôi" giữa chừng: chuyển dịch vụ
+        if state.get("serviceId") and not typed_service and re.search(r"\b(doi|chuyen|thay) (sang|qua|thanh)\b", compact_text(user_msg)):
+            switched = find_service_by_text(user_msg, services) or unique_service_match(user_msg, services)
+            if switched and switched.get("id") != state.get("serviceId"):
+                state.update(
+                    {
+                        "serviceId": switched.get("id"),
+                        "serviceName": switched.get("name"),
+                        "treatmentMethodId": None,
+                        "treatmentMethodName": None,
+                        "time": None,
+                        "doctorId": None,
+                        "doctorName": None,
+                        "confirmBooking": None,
+                    }
+                )
+                named_method = find_method_by_text(user_msg, switched)
+                if named_method:
+                    state.update({"treatmentMethodId": named_method.get("id"), "treatmentMethodName": named_method.get("name")})
+
         # Detect booking for someone else or creation of a new patient profile
         user_norm = normalize_text(user_msg)
 
@@ -2279,20 +2499,37 @@ class BookingAgent:
                 treatment_method_id=state.get("treatmentMethodId"),
                 doctor_id=state.get("doctorId"),
             )
-            suggestions = date_suggestions(options.get("dates") or [], state)
-            srv_name = selected_service.get("name") if selected_service else ""
-            doc_name = f" cùng {state.get('doctorName')}" if state.get("doctorName") else ""
-            if state.get("doctorId") and not suggestions:
-                return doctor_schedule_unavailable_response(
-                    state,
-                    options.get("dates") or [],
-                )
-            return ChatResponse(
-                reply=f"Dạ, mình đã lưu dịch vụ **{srv_name}**{doc_name}. Quý khách mong muốn khám vào ngày nào ạ?",
-                should_book=True,
-                suggestions=suggestions,
-                metadata=with_state(state, {}),
+            earliest = (
+                next((d.get("id") for d in options.get("dates") or [] if d.get("isOpen") and d.get("id")), None)
+                if wants_earliest_date(user_msg)
+                else None
             )
+            if earliest:
+                state.update({"date": earliest, "time": None})
+                notes.append(f"Dạ, ngày gần nhất phòng khám làm việc là {format_date_vi(earliest)}.")
+            else:
+                suggestions = date_suggestions(options.get("dates") or [], state)
+                srv_name = selected_service.get("name") if selected_service else ""
+                doc_name = f" cùng {state.get('doctorName')}" if state.get("doctorName") else ""
+                if state.get("doctorId") and not suggestions:
+                    return doctor_schedule_unavailable_response(
+                        state,
+                        options.get("dates") or [],
+                    )
+                window_hint = (
+                    ""
+                    if notes  # đã giải thích quy định ở câu trước
+                    else f" (Đặt online được đến hết {format_date_vi(booking_window_last_date())}.)"
+                )
+                return ChatResponse(
+                    reply=(
+                        f"Dạ, mình đã lưu dịch vụ **{srv_name}**{doc_name}. Quý khách mong muốn khám vào ngày nào ạ?"
+                        f"{window_hint}"
+                    ),
+                    should_book=True,
+                    suggestions=suggestions,
+                    metadata=with_state(state, {}),
+                )
 
         if date_has_passed(str(state.get("date"))):
             state.update({"date": None, "time": None, "confirmBooking": None})
@@ -2315,12 +2552,32 @@ class BookingAgent:
                 doctor_id=state.get("doctorId"),
                 date=state.get("date"),
             )
+            # Ngày phòng khám nghỉ (chủ nhật, lễ...): nói rõ thay vì "hết giờ trống"
+            chosen_day = next((d for d in options.get("dates") or [] if d.get("id") == state.get("date")), None)
+            if chosen_day is not None and not chosen_day.get("isOpen"):
+                closed_date = state.get("date")
+                state.update({"date": None, "time": None})
+                return ChatResponse(
+                    reply=f"Dạ, phòng khám nghỉ vào {format_date_vi(closed_date)}. Quý khách chọn ngày khác giúp mình nhé ạ.",
+                    should_book=True,
+                    suggestions=date_suggestions(options.get("dates") or [], state),
+                    metadata=with_state(state, {}),
+                )
             slots, own_busy = filter_patient_busy_slots(
                 options.get("timeSlots") or [],
                 state.get("date"),
                 selected_method_duration(selected_service, state),
                 await fetch_patient_busy_ranges(state.get("patientId"), state.get("date")),
             )
+            # "sáng mai", "chiều thứ 7": chỉ đưa khung giờ của buổi đó (nếu còn)
+            period = requested_period(user_msg)
+            if period and slots:
+                in_period = filter_slots_by_period(slots, period)
+                if in_period:
+                    slots = in_period
+                else:
+                    label = "buổi sáng" if period == "morning" else "buổi chiều"
+                    notes.append(f"Dạ, {label} ngày này đã kín lịch, mình gửi các khung giờ còn trống khác ạ.")
             if not slots and own_busy:
                 return ChatResponse(
                     reply=(
@@ -2419,6 +2676,10 @@ class BookingAgent:
                 metadata=with_state(state, {}),
             )
 
+        selected_method = find_by_id(
+            selected_service.get("treatmentMethods") or [], state.get("treatmentMethodId")
+        )
+
         if wants_confirmation(user_msg):
             state["confirmBooking"] = True
 
@@ -2427,14 +2688,19 @@ class BookingAgent:
             service_name = state.get("serviceName") or selected_service.get("name")
             method_name = state.get("treatmentMethodName") or "Phương pháp đã chọn"
             doctor_name = state.get("doctorName") or "Bác sĩ đã chọn"
+            price_text = booking_price_text(selected_method)
+            price_line = f"- Chi phí dự kiến: {price_text}\n" if price_text else ""
             summary = (
                 "Mình đã có đủ thông tin đặt lịch:\n"
                 f"- Người khám: {patient_name}\n"
                 f"- Dịch vụ: {service_name}\n"
                 f"- Phương pháp: {method_name}\n"
-                f"- Thời gian: {state.get('time')} ngày {state.get('date')}\n"
+                f"- Thời gian: {state.get('time')} ngày {format_date_vi(state.get('date'))}\n"
                 f"- Bác sĩ: {doctor_name}\n"
-                "Quý khách xác nhận đặt lịch này không ạ?"
+                f"{price_line}"
+                "- Thanh toán: trực tiếp tại quầy sau khi khám\n"
+                + (f"({PRICE_NOTE})\n" if price_text else "")
+                + "Quý khách xác nhận đặt lịch này không ạ?"
             )
             return ChatResponse(
                 reply=summary,
@@ -2524,6 +2790,9 @@ class BookingAgent:
                 or _clean_str(state.get("serviceName"))
                 or "Khám nha khoa"
             )
+            price_text = booking_price_text(selected_method, booking_res)
+            price_line = f"• Chi phí dự kiến: {price_text}\n" if price_text else ""
+            price_note = f"{PRICE_NOTE} " if price_text else ""
             return ChatResponse(
                 reply=(
                     f"ĐẶT LỊCH THÀNH CÔNG\n\n"
@@ -2532,9 +2801,11 @@ class BookingAgent:
                     f"• Người khám: {patient_name}\n"
                     f"• Dịch vụ: {service_name}\n"
                     f"• Bác sĩ phụ trách: {doctor_name}\n"
-                    f"• Thời gian: {state.get('time')} ngày {state.get('date')}\n"
-                    f"• Thanh toán: Thanh toán trực tiếp tại quầy\n\n"
-                    f"Lịch hẹn đã được ghi nhận. Quý khách vui lòng đến trước 10–15 phút để làm thủ tục."
+                    f"• Thời gian: {state.get('time')} ngày {format_date_vi(state.get('date'))}\n"
+                    f"{price_line}"
+                    f"• Thanh toán: Thanh toán trực tiếp tại quầy sau khi khám\n\n"
+                    f"Lịch hẹn đang chờ phòng khám xác nhận. {price_note}"
+                    f"Quý khách vui lòng đến trước 10–15 phút để làm thủ tục."
                 ),
                 should_book=False,
                 metadata={"bookingCompleted": True, "bookingState": {}},
@@ -2593,6 +2864,20 @@ class BookingAgent:
         small_talk = small_talk_reply(user_msg, bool(body.history))
         if small_talk is not None:
             return small_talk
+
+        # "Có cho đặt lịch 3 tháng sau không?", "đặt trước tối đa bao lâu?": trả lời đúng quy định
+        asked_date = extract_requested_date(user_msg)
+        if asks_booking_window(user_msg) or (
+            asked_date
+            and date_beyond_booking_window(asked_date)
+            and re.search(r"\b(dat|hen|kham|lich|book)\b", compact_text(user_msg))
+        ):
+            info = await fetch_clinic_info()
+            return ChatResponse(
+                reply=booking_window_text(info.get("phone") if isinstance(info, dict) else None),
+                should_book=False,
+                suggestions=_DEFAULT_SUGGESTIONS,
+            )
 
         # Khách hỏi về một người cụ thể: đối chiếu với hồ sơ thật trong tài khoản,
         # không để AI đoán rồi trả lịch hẹn của người khác.

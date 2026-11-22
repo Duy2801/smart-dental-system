@@ -23,7 +23,11 @@
     "đặt hẹn khám tổng quát ngày 28",
     "Tôi bị đau răng muốn đặt lịch khám gấp",
     "Đặt lịch niềng răng cho con gái tôi",
-    "tôi muốn khám răng ngày 30/11 lúc 8h30"
+    "tôi muốn khám răng ngày 30/11 lúc 8h30",
+    "đặt lịch 3 ngày nữa",
+    "đặt lịch sớm nhất có thể",
+    "đặt lịch chiều mai cho tôi",
+    "đổi sang cạo vôi răng"
   ],
   "llm": [
     "Giá niềng răng bao nhiêu?",
@@ -111,5 +115,11 @@
     "mẹ tôi đã có hồ sơ chưa",
     "Kiểm tra lịch hẹn của ông nội tôi",
     "không bố tôi tên Tùng mà kiểm tra cho tôi"
+  ],
+  "window": [
+    "Phòng khám cho đặt lịch trước tối đa bao lâu?",
+    "có cho đặt lịch 3 tháng sau không",
+    "đặt lịch xa được không",
+    "đặt trước được mấy ngày"
   ]
 }

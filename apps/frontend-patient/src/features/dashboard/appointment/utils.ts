@@ -65,6 +65,8 @@ export function getCreateAppointmentErrorMessage(error: unknown) {
         "Bac si nay khong phu trach dich vu da chon. Vui long chon dich vu khac.",
       "appointment.time_in_past":
         "Khung giờ đã qua. Vui lòng chọn thời gian khác.",
+      "appointment.too_far_in_advance":
+        "Chỉ đặt lịch online được trong 14 ngày tới. Vui lòng chọn ngày gần hơn hoặc gọi hotline để được hỗ trợ.",
       "appointment.patient_time_conflict":
         "Bạn đã có một lịch khám trùng khung giờ này.",
       "appointment.doctor_time_conflict":

@@ -8,6 +8,8 @@ const bookingErrorMessages: Record<string, string> = {
   'appointment.pending_limit_reached':
     'Bạn đã có quá nhiều lịch đang chờ. Vui lòng kiểm tra lại lịch hẹn hiện tại.',
   'appointment.time_in_past': 'Thời gian đã qua. Vui lòng chọn khung giờ khác.',
+  'appointment.too_far_in_advance':
+    'Chỉ đặt lịch online được trong 14 ngày tới. Vui lòng chọn ngày gần hơn hoặc gọi hotline để được hỗ trợ.',
   'appointment.patient_overlap':
     'Người khám đã có lịch trùng thời gian. Vui lòng chọn khung giờ khác.',
   'appointment.cancel_deadline_passed':

@@ -103,6 +103,15 @@ async def test_small_talk_gets_instant_reply(message):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("message", _cases("window"))
+async def test_booking_window_questions_get_the_real_rule(message):
+    res, mock_llm, mock_create = await _run(message)
+    assert not mock_llm.called
+    mock_create.assert_not_called()
+    assert "tối đa 14 ngày" in res.reply
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("message", _cases("profile"))
 async def test_profile_questions_answer_from_real_profiles(message):
     res, mock_llm, _ = await _run(message)
