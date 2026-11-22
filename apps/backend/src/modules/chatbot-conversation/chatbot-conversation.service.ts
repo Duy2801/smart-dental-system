@@ -432,11 +432,23 @@ export class ChatbotConversationService {
     if (!userId) return [];
 
     try {
-      const patients = await this.prisma.patient.findMany({
-        where: { OR: [{ userId }, { id: userId }] },
-        select: { id: true },
-      });
-      const patientIds = patients.map((p) => p.id);
+      // Hồ sơ của chính chủ + hồ sơ người thân liên kết qua tài khoản
+      const [patients, links] = await Promise.all([
+        this.prisma.patient.findMany({
+          where: { OR: [{ userId }, { id: userId }] },
+          select: { id: true },
+        }),
+        this.prisma.patientAccount.findMany({
+          where: { userId },
+          select: { patientId: true },
+        }),
+      ]);
+      const patientIds = [
+        ...new Set([
+          ...patients.map((p) => p.id),
+          ...links.map((link) => link.patientId),
+        ]),
+      ];
 
       const appointments = await this.prisma.appointment.findMany({
         where: {
@@ -456,12 +468,14 @@ export class ChatbotConversationService {
             },
           },
         },
-        orderBy: { scheduledAt: 'asc' },
-        take: 10,
+        // Lấy lịch gần nhất trước để không bị lịch cũ chiếm hết chỗ
+        orderBy: { scheduledAt: 'desc' },
+        take: 20,
       });
 
-      return appointments.map((apt) => ({
+      return appointments.reverse().map((apt) => ({
         id: apt.id,
+        patientId: apt.patient?.id ?? null,
         appointmentCode:
           apt.appointmentCode || apt.id.substring(0, 8).toUpperCase(),
         patientName: apt.patient?.fullName || 'Bệnh nhân',

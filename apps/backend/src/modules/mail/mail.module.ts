@@ -1,6 +1,7 @@
 import { BullModule } from '@nestjs/bull';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { ClinicConfigModule } from '../clinic-config/clinic-config.module';
 import mailConfig from './mail.config';
 import { MailProcessor } from './mail.processor';
 import { MailService } from './mail.service';
@@ -8,6 +9,7 @@ import { MailService } from './mail.service';
 @Module({
   imports: [
     ConfigModule.forFeature(mailConfig),
+    ClinicConfigModule,
     BullModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => {

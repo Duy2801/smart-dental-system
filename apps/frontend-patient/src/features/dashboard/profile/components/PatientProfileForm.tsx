@@ -128,11 +128,11 @@ export function PatientProfileForm({ form, setForm }: PatientProfileFormProps) {
   );
 }
 
-function Field({ label, children }: { label: string; children: ReactElement<any> }) {
+function Field({ label, children }: { label: string; children: ReactElement<{ className?: string }> }) {
   if (!isValidElement(children)) return null;
   const childProps = children.props as { className?: string };
 
-  const control = cloneElement(children as ReactElement<any>, {
+  const control = cloneElement(children, {
     className: [
       "w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-[#0863c5] focus:bg-white focus:ring-2 focus:ring-blue-100",
       childProps.className ?? "",

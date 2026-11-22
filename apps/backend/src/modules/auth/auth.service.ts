@@ -28,6 +28,9 @@ const MAX_RESEND = 3;
 const MAX_OTP_ATTEMPTS = 5;
 const RESEND_WINDOW_SECONDS = 3 * 60;
 
+/** Hash giả để so sánh khi email không tồn tại (giữ thời gian phản hồi như nhau) */
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync('smart-dental-dummy-password', 10);
+
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
@@ -218,15 +221,13 @@ export class AuthService {
     const user = await this.userService.findByEmail(
       this.normalizeEmail(emailInput),
     );
-    if (!user) throw new UnauthorizedException('auth.invalid_credentials');
+    if (!user) {
+      // Vẫn chạy bcrypt để thời gian phản hồi giống email có thật (chống dò tài khoản)
+      await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
+      throw new UnauthorizedException('auth.invalid_credentials');
+    }
     if (!user.passwordHash) {
       throw new UnauthorizedException('auth.account_google_only');
-    }
-    if (user.status !== 'ACTIVE') {
-      throw new UnauthorizedException('auth.account_inactive');
-    }
-    if (!user.emailVerified) {
-      throw new UnauthorizedException('auth.email_not_verified');
     }
     if (user.role.code === 'PATIENT') {
       await this.captcha.verify(captchaToken);
@@ -235,6 +236,14 @@ export class AuthService {
     const matches = await bcrypt.compare(password, user.passwordHash);
     if (!matches) {
       throw new UnauthorizedException('auth.invalid_credentials');
+    }
+    // Chỉ báo trạng thái tài khoản khi đã đúng mật khẩu, để người lạ không dò được
+    // email nào đã đăng ký / bị khoá / chưa xác thực.
+    if (user.status !== 'ACTIVE') {
+      throw new UnauthorizedException('auth.account_inactive');
+    }
+    if (!user.emailVerified) {
+      throw new UnauthorizedException('auth.email_not_verified');
     }
     return this.createSession(user);
   }

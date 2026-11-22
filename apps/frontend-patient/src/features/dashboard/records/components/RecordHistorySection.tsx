@@ -121,7 +121,7 @@ export function RecordHistorySection({
         });
       });
       if (Array.isArray(p.items)) {
-        p.items.forEach((item: any) => {
+        p.items.forEach((item: { service?: unknown } | null) => {
           if (item?.service) coveredServices.add(String(item.service).toLowerCase().trim());
         });
       }

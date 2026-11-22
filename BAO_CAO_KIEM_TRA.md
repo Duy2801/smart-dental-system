@@ -435,3 +435,52 @@ Ngoài ra:
 - Test giao diện với dữ liệu thật chỉ dùng request **GET** tới backend đã deploy; mọi request ghi đều bị chặn.
 - Test Python của `ai-service` chưa chạy được do môi trường máy (venv hỏng). Cần tạo lại venv: `python -m venv .venv` rồi `pip install -r requirements.txt`.
 - App mobile chỉ được kiểm tra type-check và đọc code, chưa chạy trên emulator.
+
+---
+
+## 🔁 ĐỢT KIỂM TRA BỔ SUNG (22/11/2026)
+
+Rà lại toàn bộ sau các thay đổi từ 15/11 đến 22/11 và xử lý các mục còn treo. Chưa commit.
+
+### Kết quả kiểm tra tự động sau khi sửa
+
+| App | Type-check | Test | Build production |
+|---|---|---|---|
+| backend | ✅ 0 lỗi | ✅ **210/210** (40 bộ; trước đợt này 183) | – |
+| frontend-admin-receptionist-doctor | ✅ 0 lỗi | ✅ 90/90 | ✅ |
+| frontend-patient | ✅ 0 lỗi | ✅ 1/1 | ✅ |
+| mobile | ✅ 0 lỗi | ✅ 5/5 | – |
+| ai-service | – | ✅ **110/110** (venv đã chạy được) | – |
+
+Lint error: admin 39 → 33, patient 41 → 28. Phần còn lại là `set-state-in-effect`, `purity` (gọi `Date.now()` khi render để tính giờ hẹn; ép thành giá trị cố định sẽ làm nút "Vào phòng" không tự bật đúng giờ) và `catch (err: any)`: không gây lỗi, cố ý để nguyên.
+
+### Đã sửa
+
+| Mục | Lỗi | Cách sửa |
+|---|---|---|
+| **G.7** | Bệnh nhân vừa đặt (lịch còn PENDING) đã nhận email "✅ ĐÃ ĐƯỢC XÁC NHẬN"; lễ tân tạo lịch thì bệnh nhân nhận 2 email + 2 thông báo; bệnh nhân chưa có tài khoản thì thông báo "lịch hẹn của bạn" gửi nhầm cho lễ tân | Lịch mới: email/thông báo "Đã tiếp nhận – đang chờ xác nhận"; email "đã xác nhận" chỉ gửi khi lễ tân xác nhận. Lễ tân tạo lịch: đúng 1 bộ. Không gửi cho nhân viên đã tạo hộ |
+| **Email** | Chân mọi email và 9 chỗ trong nội dung ghi cứng hotline giả "1900 8888", địa chỉ giả "123 Đường Sức Khỏe, TP.HCM" | Lấy hotline/email/địa chỉ từ cấu hình phòng khám (admin nhập), có escape HTML |
+| **G.5** | Bấm đổi lịch 2 lần cùng lúc vượt giới hạn 1 lần đổi | Đọc lại số lần đổi sau khi đã khoá dòng |
+| **G.12** | `payment-info` tạo 2 hoá đơn khi 2 request đầu chạy song song; mã `INV-VC-` + 6 số cuối mili giây dễ trùng | Khoá dòng lịch tư vấn (`FOR UPDATE`); dùng chung một hàm sinh mã có hậu tố ngẫu nhiên |
+| **G.15** | Trang thu ngân tải toàn bộ hoá đơn đã thanh toán từ trước tới nay | API `GET /invoices` nhận `limit`; tab "Đã thanh toán" tải 100 hoá đơn gần nhất, tìm kiếm thì hỏi server (vẫn tìm được hoá đơn cũ) |
+| **Hoá đơn tư vấn** | Dòng hoá đơn tư vấn video hiện "Dich vu" với đơn giá 0đ (lưu `title/price/quantity` nhưng chỉ đọc `description/unit_price`) | Đọc cả hai kiểu khoá |
+| **H.7** | Đăng nhập báo "bị khoá"/"chưa xác thực" trước khi kiểm tra mật khẩu, email không tồn tại trả về nhanh hơn → dò được tài khoản | Chỉ báo trạng thái khi đúng mật khẩu; chạy bcrypt cả khi email không tồn tại |
+| **Khuyến mãi** | Backend nhận giảm >100% (dịch vụ thành miễn phí), ngày kết thúc trước ngày bắt đầu, tên trống | Kiểm tra ở backend cho cả tạo mới và cập nhật (kiểm trên giá trị sau khi gộp) |
+| **Tư vấn hết hạn** | Modal thanh toán (web) và màn thanh toán (mobile) của lịch đã EXPIRED: thân trống / "chưa sẵn sàng", hỏi server mỗi 4 giây mãi | Hiện thông báo hết hạn, dặn không chuyển khoản theo QR cũ, dừng hỏi server |
+| **Ảnh bác sĩ** | Ảnh chọn trong form nhân sự lưu nguyên base64 (~2,7MB) vào DB, trả qua API công khai `/doctors`; mobile không hiển thị | Tải lên Cloudinary, chỉ lưu link (như ảnh dịch vụ) |
+| **Trang Bệnh nhân (admin)** | Tải toàn bộ hồ sơ rồi mới lọc người đã khám trên trình duyệt; tuổi = năm nay − năm sinh (dư 1 tuổi trước sinh nhật) | `GET /patients?visited=true` lọc trong DB; dùng hàm tính tuổi tròn có sẵn |
+| **Chatbot đặt lịch** | Gửi giờ khám không có múi giờ, chỉ đúng nhờ `TZ` đặt trong `main.ts` | Gửi kèm `+07:00` |
+| **H.10** | Mobile log preview Google idToken, userId, role | Xoá các `console.log` trong luồng đăng nhập |
+| **Test ai-service** | `test_production_rejects_the_shared_development_key` fail vì `.env` local ghi đè biến môi trường của test | Test kiểm tra đúng: production + khoá rỗng/`dev-local-key` bị từ chối, khoá thật được chấp nhận |
+
+### Đã kiểm tra, không phải lỗi
+- **G.19:** `patientId` từ client đã được kiểm tra quyền sở hữu ở API công khai; API nội bộ cần khoá.
+- **H.14:** gói tư vấn chỉ 15/30/60 phút (DTO chặn), nhìn lùi 60 phút là đủ.
+- Ngày giờ trong thông báo dùng `toLocale…` không truyền múi giờ: `main.ts` đặt `TZ=Asia/Ho_Chi_Minh` cho cả tiến trình.
+- Dịch vụ/phương pháp/khuyến mãi đã **tắt** (sau khi đổi xoá → bật/tắt): đặt lịch, thanh toán, danh sách cho bệnh nhân và dữ liệu chatbot đều đã lọc `isActive`.
+
+### Còn lại
+- **H.6** body 50MB: giữ nguyên vì form dịch vụ gửi nhiều ảnh base64 trong một request; nên chuyển sang upload file trước khi hạ giới hạn.
+- `mail.config.ts` fallback về Gmail cá nhân `duchaunguyen131@gmail.com` khi thiếu `STAFF_MAIL_USER` (cùng loại với H.3 STK cá nhân).
+- G.14 (nhắc lịch khám tự động), H.2 CORS whitelist, H.4 Jitsi, H.5 cách lưu token, H.9 keystore release: như đợt trước.
+- Vẫn **không chạy backend local** (DB/Redis cloud, job nền sẽ ghi dữ liệu và gửi email thật): các luồng đúng/sai được kiểm bằng unit test có mock.

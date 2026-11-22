@@ -234,6 +234,9 @@ function InvoiceItem({
   );
 }
 
+/** Tab "Đã thanh toán" chỉ tải ngần này hoá đơn gần nhất; tìm kiếm sẽ hỏi server để ra hoá đơn cũ hơn */
+const PAID_PAGE_LIMIT = 100;
+
 export default function BillingPage() {
   const { showConfirm } = useAppDialog();
   const searchParams = useSearchParams();
@@ -244,6 +247,9 @@ export default function BillingPage() {
   const [loadError, setLoadError] = useState("");
   const [activeTab, setActiveTab] = useState<"UNPAID" | "PAID">("UNPAID");
   const [search, setSearch] = useState("");
+  // Từ khoá tìm hoá đơn đã thanh toán gửi lên server (trễ 400ms để không gọi API mỗi phím)
+  const [paidSearch, setPaidSearch] = useState("");
+  const [paidLimited, setPaidLimited] = useState(false);
   const [selected, setSelected] = useState<Invoice | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("TRANSFER");
   const [payAmount, setPayAmount] = useState("");
@@ -331,7 +337,13 @@ export default function BillingPage() {
       setLoadError("");
       const [unpaidRes, paidRes] = await Promise.all([
         apiClient.get(`/invoices?status=UNPAID`),
-        apiClient.get(`/invoices?status=PAID`),
+        apiClient.get(`/invoices`, {
+          params: {
+            status: "PAID",
+            limit: PAID_PAGE_LIMIT,
+            ...(paidSearch ? { search: paidSearch } : {}),
+          },
+        }),
       ]);
       const unpaid = (Array.isArray(unpaidRes.data) ? unpaidRes.data : []).map(
         (i: Parameters<typeof mapInv>[0]) => mapInv(i, "UNPAID"),
@@ -339,6 +351,7 @@ export default function BillingPage() {
       const paid = (Array.isArray(paidRes.data) ? paidRes.data : []).map(
         (i: Parameters<typeof mapInv>[0]) => mapInv(i, "PAID"),
       );
+      setPaidLimited(paid.length >= PAID_PAGE_LIMIT);
       const all = [...unpaid, ...paid];
       setInvoices(all);
       setSelected((prev) => {
@@ -370,7 +383,13 @@ export default function BillingPage() {
     } finally {
       setLoading(false);
     }
-  }, [activeTab, invoiceIdParam, patientIdParam, mapInv]);
+  }, [activeTab, invoiceIdParam, patientIdParam, mapInv, paidSearch]);
+
+  useEffect(() => {
+    const term = activeTab === "PAID" ? search.trim() : "";
+    const timer = setTimeout(() => setPaidSearch(term), 400);
+    return () => clearTimeout(timer);
+  }, [activeTab, search]);
 
   useEffect(() => {
     const timer = setTimeout(() => void fetchInvoices(), 0);
@@ -805,6 +824,13 @@ export default function BillingPage() {
                     />
                   ))
                 )}
+                {!loading && activeTab === "PAID" && paidLimited ? (
+                  <p className="px-1 pt-1 text-center text-xs text-muted-foreground">
+                    {search.trim()
+                      ? `Hiển thị ${PAID_PAGE_LIMIT} kết quả mới nhất, hãy nhập cụ thể hơn để thu hẹp.`
+                      : `Đang hiển thị ${PAID_PAGE_LIMIT} hóa đơn gần nhất. Tìm theo mã hoặc tên bệnh nhân để xem hóa đơn cũ hơn.`}
+                  </p>
+                ) : null}
               </div>
             </div>
 

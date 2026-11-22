@@ -344,6 +344,104 @@ describe('AppointmentService clinic-time rules', () => {
     ).rejects.toThrow('appointment.time_in_past');
   });
 
+  it('rejects a concurrent second reschedule detected after taking the lock', async () => {
+    const internals = service as never as Record<string, jest.Mock>;
+    const stubs = [
+      'buildPatientAppointmentOwnerWhere',
+      'ensureUserCanBookPatient',
+      'getPatientBookingPolicy',
+      'ensureOnlineBookingAllowed',
+      'ensureClinicOpen',
+      'ensureDoctorAvailableForExistingAppointment',
+      'ensurePatientHasNoOverlappingAppointment',
+      'ensureNoConflict',
+    ].map((name) =>
+      jest
+        .spyOn(internals as never as Record<string, () => unknown>, name)
+        .mockImplementation(() =>
+          name === 'buildPatientAppointmentOwnerWhere'
+            ? Promise.resolve({})
+            : Promise.resolve(undefined),
+        ),
+    );
+    const appointment = {
+      id: 'apt-1',
+      patientId: 'patient-1',
+      doctorId: 'doctor-1',
+      createdBy: 'user-1',
+      status: AppointmentStatus.CONFIRMED,
+      scheduledAt: new Date('2026-09-15T03:00:00.000Z'),
+      endAt: new Date('2026-09-15T03:30:00.000Z'),
+      rescheduleHistory: [],
+      treatmentMethod: { durationMinutes: 30 },
+    };
+    prisma.appointment.findFirst.mockResolvedValue(appointment);
+    // Request kia đã đổi lịch xong trong lúc request này chờ khoá
+    prisma.appointment.findUnique.mockResolvedValue({
+      status: AppointmentStatus.CONFIRMED,
+      rescheduleHistory: [{ scheduledAt: appointment.scheduledAt }],
+    });
+
+    await expect(
+      service.rescheduleAppointmentForPatient('user-1', 'apt-1', {
+        scheduledAt: '2026-09-16T03:00:00.000Z',
+      }),
+    ).rejects.toThrow('appointment.reschedule_limit_reached');
+    expect(prisma.appointment.update).not.toHaveBeenCalled();
+    stubs.forEach((stub) => stub.mockRestore());
+  });
+
+  it('receptionist booking sends exactly one "confirmed" email, never to the staff member', async () => {
+    const created = {
+      id: 'apt-1',
+      appointmentCode: 'APT-20260910-0001',
+      scheduledAt: new Date('2026-09-10T03:00:00.000Z'),
+      bookingSource: 'RECEPTIONIST',
+      createdBy: 'staff-1',
+      patient: { userId: null, fullName: 'Bé Bi', email: 'parent@example.com' },
+      doctor: { user: { fullName: 'BS. Nam' } },
+      treatmentMethod: { name: 'Nhổ răng sữa', service: { name: 'Nhổ răng' } },
+    };
+    const createSpy = jest
+      .spyOn(
+        service as never as { createAppointment: () => unknown },
+        'createAppointment',
+      )
+      .mockResolvedValue(created as never);
+    prisma.appointment.update.mockResolvedValue({
+      ...created,
+      status: 'CONFIRMED',
+    });
+    const mailQueue = (service as never as { mailQueue: { add: jest.Mock } })
+      .mailQueue;
+    const notifications = (
+      service as never as {
+        notificationService: { createNotification: jest.Mock };
+      }
+    ).notificationService;
+
+    await service.createAppointmentForReceptionist('staff-1', {
+      patientId: '11111111-1111-4111-8111-111111111111',
+      doctorId: '22222222-2222-4222-8222-222222222222',
+      treatmentMethodId: '33333333-3333-4333-8333-333333333333',
+      scheduledAt: '2026-09-10T03:00:00.000Z',
+    });
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+
+    // createAppointment không tự gửi "đã tiếp nhận" (tránh gửi 2 lần)
+    expect(createSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ notify: false }),
+    );
+    expect(mailQueue.add).toHaveBeenCalledTimes(1);
+    expect(mailQueue.add).toHaveBeenCalledWith(
+      'send-appointment-confirmation',
+      expect.objectContaining({ email: 'parent@example.com' }),
+    );
+    // Bệnh nhân không có tài khoản: không gửi thông báo cho lễ tân đã tạo hộ
+    expect(notifications.createNotification).not.toHaveBeenCalled();
+    createSpy.mockRestore();
+  });
+
   it('only permits walk-in appointments on the current clinic date', async () => {
     await expect(
       service.createAppointmentForReceptionist('staff-1', {

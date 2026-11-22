@@ -4,7 +4,9 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcryptjs';
+import { uploadImageBuffer } from '../../common/cloudinary';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { CreateDoctorDto } from './dto/create-doctor-dto';
@@ -21,7 +23,24 @@ export class DoctorService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
+    private readonly config: ConfigService,
   ) {}
+
+  /**
+   * Form nhân sự gửi ảnh chọn từ máy dạng data URL (base64, tới ~2,7MB). Lưu thẳng vào DB
+   * làm API công khai /doctors nặng lên theo số bác sĩ và app mobile không hiển thị được,
+   * nên tải lên Cloudinary rồi chỉ lưu link http.
+   */
+  private async resolveAvatar(
+    value: string | undefined,
+  ): Promise<string | undefined> {
+    const trimmed = value?.trim();
+    const match = trimmed?.match(/^data:image\/[\w.+-]+;base64,(.+)$/);
+    if (!match) return trimmed;
+    return uploadImageBuffer(this.config, Buffer.from(match[1], 'base64'), {
+      folder: 'smart-dental/doctors/avatars',
+    });
+  }
 
   async listSpecializationNames(): Promise<string[]> {
     const [doctors, specializations] = await Promise.all([
@@ -93,6 +112,8 @@ export class DoctorService {
   async createDoctor(dto: CreateDoctorDto) {
     const email = dto.email.trim().toLowerCase();
     const phone = dto.phone?.trim();
+    // Tải ảnh trước transaction: không giữ khoá DB trong lúc chờ Cloudinary
+    const avatarUrl = await this.resolveAvatar(dto.avatarUrl);
 
     const result = await this.prisma.$transaction(async (tx) => {
       const existingUser = await tx.user.findFirst({
@@ -146,7 +167,7 @@ export class DoctorService {
           doctorCode: dto.doctorCode.trim(),
           specialization: dto.specialization.trim(),
           licenseNumber: dto.licenseNumber?.trim() || null,
-          avatarUrl: dto.avatarUrl?.trim() || undefined,
+          avatarUrl: avatarUrl || undefined,
           bio: dto.bio?.trim() || undefined,
           position: dto.position?.trim() || undefined,
           workplace: dto.workplace?.trim() || undefined,
@@ -252,6 +273,10 @@ export class DoctorService {
   async updateDoctor(id: string, dto: UpdateDoctorDto) {
     const email = dto.email?.trim().toLowerCase();
     const phone = dto.phone?.trim();
+    const avatarUrl =
+      dto.avatarUrl === undefined
+        ? undefined
+        : await this.resolveAvatar(dto.avatarUrl);
 
     const result = await this.prisma.$transaction(async (tx) => {
       const doctor = await tx.doctor.findUnique({
@@ -315,10 +340,7 @@ export class DoctorService {
           doctorCode: dto.doctorCode?.trim(),
           specialization: dto.specialization?.trim(),
           licenseNumber: dto.licenseNumber?.trim(),
-          avatarUrl:
-            dto.avatarUrl === undefined
-              ? undefined
-              : dto.avatarUrl.trim() || null,
+          avatarUrl: avatarUrl === undefined ? undefined : avatarUrl || null,
           bio: dto.bio === undefined ? undefined : dto.bio.trim() || null,
           position:
             dto.position === undefined

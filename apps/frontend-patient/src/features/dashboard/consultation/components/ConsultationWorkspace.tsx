@@ -116,7 +116,11 @@ export function ConsultationWorkspace() {
         queryKey: consultationQueryKeys.all,
       });
       setBookingResult(result);
-    } catch (err: any) {
+    } catch (caught: unknown) {
+      const err = caught as {
+        response?: { data?: { message?: string | string[] } };
+        message?: string;
+      };
       const serverMsg =
         err?.response?.data?.message ||
         err?.message ||

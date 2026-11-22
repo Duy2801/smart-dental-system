@@ -224,6 +224,8 @@ export type ConsultationPayment = {
 export type ConsultationPaymentInfo = {
   consultationId?: string;
   isPaid: boolean;
+  /** EXPIRED: quá 15 phút chưa thanh toán; CANCELLED: đã huỷ */
+  status?: string;
   fee?: number;
   invoice?: { id: string; invoiceCode: string; finalAmount: number };
   payment?: ConsultationPayment;

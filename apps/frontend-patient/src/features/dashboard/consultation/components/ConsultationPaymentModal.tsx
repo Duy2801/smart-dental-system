@@ -22,15 +22,21 @@ export function ConsultationPaymentModal({
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
+  // Lịch quá 15 phút chưa thanh toán (EXPIRED) hoặc đã huỷ: không còn thanh toán được
+  const [closedStatus, setClosedStatus] = useState<string | null>(null);
 
   const confirmedRef = useRef(false);
+  const stoppedRef = useRef(false);
   const dataRef = useRef<PaymentData | null>(null);
   const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
   const onPaymentSuccessRef = useRef(onPaymentSuccess);
-  onPaymentSuccessRef.current = onPaymentSuccess;
+  useEffect(() => {
+    onCloseRef.current = onClose;
+    onPaymentSuccessRef.current = onPaymentSuccess;
+  }, [onClose, onPaymentSuccess]);
 
   const fetchPaymentInfo = useCallback(async (silent = false) => {
+    if (stoppedRef.current) return;
     if (!silent && !dataRef.current) {
       setIsLoading(true);
       setError(null);
@@ -43,6 +49,12 @@ export function ConsultationPaymentModal({
           onPaymentSuccessRef.current();
           onCloseRef.current();
         }
+        return;
+      }
+
+      if (res.status === "EXPIRED" || res.status === "CANCELLED") {
+        stoppedRef.current = true;
+        setClosedStatus(res.status);
         return;
       }
 
@@ -73,9 +85,10 @@ export function ConsultationPaymentModal({
   }, [consultation.id]);
 
   useEffect(() => {
-    void fetchPaymentInfo(false);
+    const first = setTimeout(() => void fetchPaymentInfo(false), 0);
     const interval = setInterval(() => void fetchPaymentInfo(true), 4000);
     return () => {
+      clearTimeout(first);
       clearInterval(interval);
     };
   }, [fetchPaymentInfo]);
@@ -139,7 +152,28 @@ export function ConsultationPaymentModal({
         </div>
 
         {/* Loading / Error state */}
-        {isLoading ? (
+        {closedStatus ? (
+          <div className="bg-rose-50 border border-rose-200 text-rose-800 p-4 rounded-xl text-sm space-y-3 my-4">
+            <p className="font-bold">
+              {closedStatus === "EXPIRED"
+                ? "Lịch tư vấn đã hết hạn thanh toán"
+                : "Lịch tư vấn đã bị hủy"}
+            </p>
+            <p>
+              {closedStatus === "EXPIRED"
+                ? "Hệ thống chưa nhận được chuyển khoản trong 15 phút nên khung giờ đã được mở lại. "
+                : ""}
+              Vui lòng <strong>không chuyển khoản</strong> cho lịch này và đặt lịch tư vấn mới nếu cần.
+            </p>
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-1.5 bg-rose-600 text-white font-bold rounded-lg text-xs hover:bg-rose-700 cursor-pointer"
+            >
+              Đóng
+            </button>
+          </div>
+        ) : isLoading ? (
           <div className="py-14 text-center text-slate-400 space-y-2">
             <div className="w-8 h-8 border-3 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto" />
             <p className="text-xs font-medium">Đang tạo mã QR VietQR...</p>

@@ -21,11 +21,6 @@ export const configureGoogleSignIn = () => {
   );
   const iosClientId = normalizeEnv(GOOGLE_IOS_CLIENT_ID);
 
-  console.log('[GoogleAuth] configure', {
-    hasWebClientId: Boolean(webClientId),
-    webClientIdSuffix: webClientId?.slice(-16),
-    hasIosClientId: Boolean(iosClientId),
-  });
 
   GoogleSignin.configure({
     scopes: ['email', 'profile', 'openid'],
@@ -40,18 +35,11 @@ export const configureGoogleSignIn = () => {
 export async function getGoogleMobileToken() {
   configureGoogleSignIn();
 
-  console.log('[GoogleAuth] checking Play Services');
   await GoogleSignin.hasPlayServices({
     showPlayServicesUpdateDialog: true,
   });
 
-  console.log('[GoogleAuth] opening account picker');
   const signInResponse = await GoogleSignin.signIn();
-  console.log('[GoogleAuth] signIn response', {
-    type: signInResponse.type,
-    hasData: Boolean(signInResponse.data),
-    hasIdToken: Boolean(signInResponse.data?.idToken),
-  });
 
   if (signInResponse.type === 'cancelled') {
     return null;
@@ -59,18 +47,10 @@ export async function getGoogleMobileToken() {
 
   const idToken = signInResponse.data.idToken;
   if (idToken) {
-    console.log('[GoogleAuth] returning idToken', {
-      length: idToken.length,
-      preview: `${idToken.slice(0, 12)}...${idToken.slice(-8)}`,
-    });
     return { idToken, accessToken: undefined };
   }
 
   const tokens = await GoogleSignin.getTokens();
-  console.log('[GoogleAuth] returning fallback tokens', {
-    hasIdToken: Boolean(tokens.idToken),
-    hasAccessToken: Boolean(tokens.accessToken),
-  });
   return { idToken: tokens.idToken, accessToken: tokens.accessToken };
 }
 

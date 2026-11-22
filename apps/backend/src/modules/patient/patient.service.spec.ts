@@ -15,39 +15,57 @@ describe('PatientService patient record sections', () => {
       medicalHistory: null,
       appointments: [],
       treatmentPlans: [],
-      medicalRecords: [{
-        id: 'record-1',
-        createdAt: new Date('2026-10-03T01:00:00.000Z'),
-        doctor: { user: { fullName: 'Bac si A' } },
-        appointment: null,
-        chiefComplaint: 'Dau rang',
-        diagnosis: 'Sau rang',
-        treatmentNotes: null,
-        followUpDate: null,
-        dentalChart: null,
-        images: [],
-        prescriptionRecords: [],
-      }],
+      medicalRecords: [
+        {
+          id: 'record-1',
+          createdAt: new Date('2026-10-03T01:00:00.000Z'),
+          doctor: { user: { fullName: 'Bac si A' } },
+          appointment: null,
+          chiefComplaint: 'Dau rang',
+          diagnosis: 'Sau rang',
+          treatmentNotes: null,
+          followUpDate: null,
+          dentalChart: null,
+          images: [],
+          prescriptionRecords: [],
+        },
+      ],
     });
-    const service = new PatientService({
-      patientAccount: { findUnique: jest.fn().mockResolvedValue({ patientId: 'patient-1' }) },
-      patient: { findUniqueOrThrow },
-    } as never, {} as never, {} as never);
+    const service = new PatientService(
+      {
+        patientAccount: {
+          findUnique: jest.fn().mockResolvedValue({ patientId: 'patient-1' }),
+        },
+        patient: { findUniqueOrThrow },
+      } as never,
+      {} as never,
+      {} as never,
+    );
 
     const result = await service.getMyRecordsSummary('user-1', 'patient-1');
 
-    expect(result.medicalRecords).toMatchObject([{ id: 'record-1', diagnosis: 'Sau rang' }]);
-    expect(findUniqueOrThrow.mock.calls[0][0].include.treatmentPlans.where).toEqual({ id: { in: [] } });
+    expect(result.medicalRecords).toMatchObject([
+      { id: 'record-1', diagnosis: 'Sau rang' },
+    ]);
+    expect(
+      findUniqueOrThrow.mock.calls[0][0].include.treatmentPlans.where,
+    ).toEqual({ id: { in: [] } });
   });
 
   it('does not allow reading another account patient records', async () => {
     const findUniqueOrThrow = jest.fn();
-    const service = new PatientService({
-      patientAccount: { findUnique: jest.fn().mockResolvedValue(null) },
-      patient: { findUniqueOrThrow },
-    } as never, {} as never, {} as never);
+    const service = new PatientService(
+      {
+        patientAccount: { findUnique: jest.fn().mockResolvedValue(null) },
+        patient: { findUniqueOrThrow },
+      } as never,
+      {} as never,
+      {} as never,
+    );
 
-    await expect(service.getMyRecordsPlans('user-1', 'patient-2')).rejects.toThrow('patient.profile_forbidden');
+    await expect(
+      service.getMyRecordsPlans('user-1', 'patient-2'),
+    ).rejects.toThrow('patient.profile_forbidden');
     expect(findUniqueOrThrow).not.toHaveBeenCalled();
   });
 });
@@ -422,5 +440,49 @@ describe('PatientService receptionist patient rules', () => {
       failedCount: 1,
     });
     expect(createMany).not.toHaveBeenCalled();
+  });
+
+  it('visited=true lọc trong DB và tính tuổi tròn theo sinh nhật', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-11-22T03:00:00.000Z'));
+    const findMany = jest.fn().mockResolvedValue([
+      {
+        id: 'patient-1',
+        patientCode: 'BN-1',
+        fullName: 'Nguyễn Văn An',
+        phone: null,
+        email: null,
+        // Sinh nhật 30/11: tới 22/11/2026 vẫn chưa đủ 30 tuổi
+        dateOfBirth: new Date('1996-11-30T00:00:00.000Z'),
+        gender: 'MALE',
+        medicalHistory: null,
+        user: null,
+        appointments: [],
+        _count: { appointments: 2 },
+      },
+    ]);
+    const service = new PatientService(
+      { patient: { findMany } } as never,
+      {} as never,
+      {} as never,
+    );
+
+    const [patient] = await service.findPatients(undefined, {
+      visitedOnly: true,
+    });
+
+    expect(patient.age).toBe(29);
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          appointments: {
+            some: expect.objectContaining({ status: 'COMPLETED' }),
+          },
+        }),
+      }),
+    );
+
+    await service.findPatients('an');
+    expect(findMany.mock.calls[1][0].where).not.toHaveProperty('appointments');
+    jest.useRealTimers();
   });
 });

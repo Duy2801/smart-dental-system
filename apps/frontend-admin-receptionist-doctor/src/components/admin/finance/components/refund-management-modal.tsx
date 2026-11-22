@@ -298,7 +298,7 @@ export function RefundManagementModal({ onClose }: RefundManagementModalProps) {
                       </p>
                       {item.reason && (
                         <p className="text-slate-500 italic mt-1 pt-1 border-t border-slate-100">
-                          "Lý do: {item.reason}"
+                          &ldquo;Lý do: {item.reason}&rdquo;
                         </p>
                       )}
                     </div>

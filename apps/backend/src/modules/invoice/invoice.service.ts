@@ -77,6 +77,7 @@ export class InvoiceService {
         },
       },
       orderBy: [{ issuedAt: 'desc' }, { invoiceCode: 'desc' }],
+      ...(query.limit ? { take: query.limit } : {}),
     });
 
     const consultationIds = invoices.flatMap((invoice) =>
@@ -186,12 +187,18 @@ export class InvoiceService {
 
     return items.map((item) => {
       const data = item as Record<string, unknown>;
+      // Hoá đơn tư vấn video lưu title/price/quantity; hoá đơn khác lưu description/unit_price/qty
       const qty = Number(data.qty ?? data.quantity ?? 1);
-      const unitPrice = Number(data.unit_price ?? data.unitPrice ?? 0);
+      const unitPrice = Number(
+        data.unit_price ?? data.unitPrice ?? data.price ?? 0,
+      );
 
       return {
         service_id: asText(data.service_id ?? data.serviceId),
-        description: asText(data.description ?? data.name, 'Dich vu'),
+        description: asText(
+          data.description ?? data.name ?? data.title,
+          'Dịch vụ',
+        ),
         qty,
         unit_price: unitPrice,
         amount: Number(data.amount ?? qty * unitPrice),

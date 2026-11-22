@@ -1,9 +1,24 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import nodemailer, { Transporter } from 'nodemailer';
+import type MailMessage from 'nodemailer/lib/mailer/mail-message';
+import { ClinicConfigService } from '../clinic-config/clinic-config.service';
 import mailConfig from './mail.config';
 
 type MailLocale = 'en' | 'vi';
+
+type ClinicContact = {
+  name: string;
+  phone: string;
+  email: string;
+  address: string;
+};
+
+/** Chỗ giữ chỗ trong template, được thay bằng thông tin thật của phòng khám lúc gửi */
+const CLINIC_FOOTER_PLACEHOLDER = '<!--CLINIC_FOOTER-->';
+const CLINIC_ADDRESS_PLACEHOLDER = '<!--CLINIC_ADDRESS-->';
+const CLINIC_PHONE_PLACEHOLDER = '<!--CLINIC_PHONE-->';
+const CLINIC_CONTACT_CACHE_MS = 5 * 60 * 1000;
 
 /**
  * Escape dữ liệu người dùng/nhân viên nhập trước khi chèn vào email HTML. Không escape
@@ -22,12 +37,16 @@ function escapeHtml(value: string | number | null | undefined): string {
 
 @Injectable()
 export class MailService {
+  private readonly logger = new Logger(MailService.name);
   private readonly systemTransporter: Transporter;
   private readonly staffTransporter: Transporter;
+  private contactCache: { value: ClinicContact; loadedAt: number } | null =
+    null;
 
   constructor(
     @Inject(mailConfig.KEY)
     private readonly config: ConfigType<typeof mailConfig>,
+    @Optional() private readonly clinicConfigService?: ClinicConfigService,
   ) {
     this.systemTransporter = nodemailer.createTransport(
       this.config.systemTransport,
@@ -35,7 +54,97 @@ export class MailService {
     this.staffTransporter = nodemailer.createTransport(
       this.config.staffTransport,
     );
+    // Điền hotline/email/địa chỉ thật (admin cấu hình) vào mọi email trước khi gửi
+    this.systemTransporter.use('compile', this.fillClinicContact);
+    this.staffTransporter.use('compile', this.fillClinicContact);
   }
+
+  private async getClinicContact(): Promise<ClinicContact> {
+    if (
+      this.contactCache &&
+      Date.now() - this.contactCache.loadedAt < CLINIC_CONTACT_CACHE_MS
+    ) {
+      return this.contactCache.value;
+    }
+    let value: ClinicContact = { name: '', phone: '', email: '', address: '' };
+    try {
+      const config = await this.clinicConfigService?.getClinicConfig();
+      if (config) {
+        value = {
+          name: config.name?.trim() ?? '',
+          phone: config.phone?.trim() ?? '',
+          email: config.email?.trim() ?? '',
+          address: config.address?.trim() ?? '',
+        };
+      }
+    } catch (error) {
+      this.logger.warn(
+        `Không tải được thông tin phòng khám cho email: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+    this.contactCache = { value, loadedAt: Date.now() };
+    return value;
+  }
+
+  private buildClinicFooter(contact: ClinicContact): string {
+    const contactParts = [
+      contact.phone
+        ? `📞 Hotline: <strong>${escapeHtml(contact.phone)}</strong>`
+        : '',
+      contact.email ? `Email: ${escapeHtml(contact.email)}` : '',
+    ].filter(Boolean);
+    const lines = [
+      contactParts.length
+        ? `<p style="margin: 0; font-size: 12px; color: #64748b; font-weight: 500;">${contactParts.join(' • ')}</p>`
+        : '',
+      contact.address
+        ? `<p style="margin: 4px 0 0 0; font-size: 11px; color: #94a3b8;">📍 Địa chỉ: ${escapeHtml(contact.address)}</p>`
+        : '',
+    ].filter(Boolean);
+    return lines.length
+      ? lines.join('')
+      : `<p style="margin: 0; font-size: 12px; color: #64748b;">${escapeHtml(contact.name || 'Smart Dental Clinic')}</p>`;
+  }
+
+  private readonly fillClinicContact = (
+    mail: MailMessage,
+    callback: (err?: Error | null) => void,
+  ) => {
+    const html = mail.data.html;
+    if (
+      typeof html !== 'string' ||
+      ![
+        CLINIC_FOOTER_PLACEHOLDER,
+        CLINIC_ADDRESS_PLACEHOLDER,
+        CLINIC_PHONE_PLACEHOLDER,
+      ].some((placeholder) => html.includes(placeholder))
+    ) {
+      callback();
+      return;
+    }
+    this.getClinicContact()
+      .then((contact) => {
+        mail.data.html = html
+          .replaceAll(
+            CLINIC_FOOTER_PLACEHOLDER,
+            this.buildClinicFooter(contact),
+          )
+          .replaceAll(
+            CLINIC_ADDRESS_PLACEHOLDER,
+            escapeHtml(
+              contact.address || contact.name || 'Phòng khám Smart Dental',
+            ),
+          )
+          .replaceAll(
+            CLINIC_PHONE_PLACEHOLDER,
+            escapeHtml(contact.phone || 'của phòng khám'),
+          );
+        callback();
+      })
+      .catch(() => callback());
+  };
 
   private wrapHtmlTemplate(title: string, bodyContent: string): string {
     return `
@@ -71,12 +180,7 @@ export class MailService {
                 <!-- Footer -->
                 <tr>
                   <td style="background-color: #f1f5f9; padding: 20px 32px; text-align: center; border-top: 1px solid #e2e8f0;">
-                    <p style="margin: 0; font-size: 12px; color: #64748b; font-weight: 500;">
-                      📍 Hotline: <strong>1900 8888</strong> • Email: hotro@smartdental.com
-                    </p>
-                    <p style="margin: 4px 0 0 0; font-size: 11px; color: #94a3b8;">
-                      Địa chỉ: Tòa nhà Y khoa Smart Dental, 123 Đường Sức Khỏe, TP. Hồ Chí Minh
-                    </p>
+                    ${CLINIC_FOOTER_PLACEHOLDER}
                   </td>
                 </tr>
               </table>
@@ -173,6 +277,8 @@ export class MailService {
     paymentLabel?: string;
     depositAmount?: number;
     locale?: MailLocale;
+    /** true: lịch vừa đặt, còn chờ phòng khám xác nhận (không được ghi là "đã xác nhận") */
+    pending?: boolean;
   }) {
     const vietnamese = (data.locale ?? 'vi') === 'vi';
     const timeFormatted = new Intl.DateTimeFormat(
@@ -184,25 +290,42 @@ export class MailService {
       },
     ).format(new Date(data.scheduledAt));
 
-    const code =
+    const code = escapeHtml(
       data.appointmentCode ||
-      'SD-' + Math.floor(100000 + Math.random() * 900000);
+        'SD-' + Math.floor(100000 + Math.random() * 900000),
+    );
+    const pending = Boolean(data.pending);
 
     return this.staffTransporter.sendMail({
       from: this.config.receptionistFrom,
       to: data.email,
-      subject: `[Smart Dental] Xác nhận Lịch hẹn khám #${code}`,
-      text: `Xin chào ${data.name}, lịch hẹn khám ${data.serviceName} với ${data.doctorName} vào lúc ${timeFormatted} đã được xác nhận thành công. Mã lịch hẹn: ${code}.`,
+      subject: pending
+        ? `[Smart Dental] Đã tiếp nhận yêu cầu đặt lịch #${code}`
+        : `[Smart Dental] Xác nhận Lịch hẹn khám #${code}`,
+      text: pending
+        ? `Xin chào ${data.name}, phòng khám đã tiếp nhận yêu cầu đặt lịch ${data.serviceName} với ${data.doctorName} vào lúc ${timeFormatted}. Lịch hẹn đang chờ xác nhận, chúng tôi sẽ báo lại cho Quý khách. Mã lịch hẹn: ${code}.`
+        : `Xin chào ${data.name}, lịch hẹn khám ${data.serviceName} với ${data.doctorName} vào lúc ${timeFormatted} đã được xác nhận thành công. Mã lịch hẹn: ${code}.`,
       html: this.wrapHtmlTemplate(
-        'Xác nhận lịch hẹn khám',
+        pending ? 'Đã tiếp nhận yêu cầu đặt lịch' : 'Xác nhận lịch hẹn khám',
         `
-          <div style="background-color: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 12px; padding: 16px; margin-bottom: 24px; text-align: center;">
+          ${
+            pending
+              ? `<div style="background-color: #fffbeb; border: 1px solid #fde68a; border-radius: 12px; padding: 16px; margin-bottom: 24px; text-align: center;">
+            <h2 style="color: #b45309; margin: 0; font-size: 18px;">⏳ ĐÃ TIẾP NHẬN – ĐANG CHỜ XÁC NHẬN</h2>
+            <p style="margin: 4px 0 0 0; color: #92400e; font-size: 13px;">Mã cuộc hẹn: <strong>${code}</strong></p>
+          </div>`
+              : `<div style="background-color: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 12px; padding: 16px; margin-bottom: 24px; text-align: center;">
             <h2 style="color: #047857; margin: 0; font-size: 18px;">✅ LỊCH HẸN ĐÃ ĐƯỢC XÁC NHẬN THÀNH CÔNG</h2>
             <p style="margin: 4px 0 0 0; color: #065f46; font-size: 13px;">Mã cuộc hẹn: <strong>${code}</strong></p>
-          </div>
+          </div>`
+          }
 
           <p style="font-size: 14px; color: #334155; line-height: 1.6;">
-            Kính gửi <strong>${escapeHtml(data.name)}</strong>, Smart Dental Clinic xin trân trọng thông báo lịch hẹn khám của Quý khách đã được tiếp nhận và xác nhận chính thức.
+            ${
+              pending
+                ? `Kính gửi <strong>${escapeHtml(data.name)}</strong>, phòng khám đã nhận được yêu cầu đặt lịch của Quý khách. Lịch hẹn đang chờ lễ tân xác nhận; Quý khách sẽ nhận được email xác nhận ngay khi lịch được duyệt.`
+                : `Kính gửi <strong>${escapeHtml(data.name)}</strong>, Smart Dental Clinic xin trân trọng thông báo lịch hẹn khám của Quý khách đã được tiếp nhận và xác nhận chính thức.`
+            }
           </p>
 
           <table width="100%" cellpadding="10" cellspacing="0" style="background-color: #f8fafc; border-radius: 10px; border: 1px solid #e2e8f0; margin: 20px 0; font-size: 13px;">
@@ -220,7 +343,7 @@ export class MailService {
             </tr>
             <tr style="border-top: 1px solid #e2e8f0;">
               <td style="color: #64748b;">📍 Địa điểm khám:</td>
-              <td style="color: #0f172a;">Smart Dental Center, 123 Đường Sức Khỏe, Q.1, TP.HCM</td>
+              <td style="color: #0f172a;">${CLINIC_ADDRESS_PLACEHOLDER}</td>
             </tr>
           </table>
 
@@ -281,7 +404,7 @@ export class MailService {
           </table>
 
           <p style="font-size: 13px; color: #475569;">
-            Nếu cần dời lịch hoặc hỗ trợ khẩn cấp, vui lòng liên hệ hotline <strong>1900 8888</strong>.
+            Nếu cần dời lịch hoặc hỗ trợ khẩn cấp, vui lòng liên hệ hotline <strong>${CLINIC_PHONE_PLACEHOLDER}</strong>.
           </p>
         `,
       ),
@@ -390,7 +513,7 @@ export class MailService {
           }
 
           <p style="font-size: 13px; color: #475569;">
-            Nếu Quý khách muốn đặt lại lịch hẹn mới, xin vui lòng truy cập website hoặc liên hệ hotline <strong>1900 8888</strong> để được hỗ trợ.
+            Nếu Quý khách muốn đặt lại lịch hẹn mới, xin vui lòng truy cập website hoặc liên hệ hotline <strong>${CLINIC_PHONE_PLACEHOLDER}</strong> để được hỗ trợ.
           </p>
         `,
       ),
@@ -749,7 +872,7 @@ export class MailService {
           </div>
 
           <p style="font-size: 13px; color: #64748b;">
-            Nếu có bất kỳ thắc mắc hoặc cần giải trình thêm, Quý khách vui lòng liên hệ hotline <strong>1900 8888</strong> để được bộ phận chăm sóc khách hàng hỗ trợ trực tiếp.
+            Nếu có bất kỳ thắc mắc hoặc cần giải trình thêm, Quý khách vui lòng liên hệ hotline <strong>${CLINIC_PHONE_PLACEHOLDER}</strong> để được bộ phận chăm sóc khách hàng hỗ trợ trực tiếp.
           </p>
         `,
       ),
@@ -850,7 +973,7 @@ export class MailService {
           </div>
 
           <p style="font-size: 13px; color: #64748b;">
-            Mọi thắc mắc hoặc cần tư vấn đặt lịch hẹn, Quý khách có thể liên hệ trực tiếp hotline <strong>1900 8888</strong>. Lễ tân Smart Dental luôn sẵn sàng phục vụ!
+            Mọi thắc mắc hoặc cần tư vấn đặt lịch hẹn, Quý khách có thể liên hệ trực tiếp hotline <strong>${CLINIC_PHONE_PLACEHOLDER}</strong>. Lễ tân Smart Dental luôn sẵn sàng phục vụ!
           </p>
         `,
       ),
@@ -903,7 +1026,7 @@ export class MailService {
           </div>
 
           <p style="font-size: 12px; color: #64748b; text-align: center;">
-            Hoặc liên hệ Hotline tiếp đón: <strong>1900 8888</strong> (Hỗ trợ 24/7)
+            Hoặc liên hệ Hotline tiếp đón: <strong>${CLINIC_PHONE_PLACEHOLDER}</strong> (Hỗ trợ 24/7)
           </p>
         `,
       ),
@@ -1006,7 +1129,7 @@ export class MailService {
             <ul style="margin: 6px 0 0 0; padding-left: 18px; line-height: 1.6;">
               <li>Uống thuốc đúng liều lượng, sau khi ăn no và uống cùng nhiều nước lọc.</li>
               <li>Nếu có kháng sinh, bắt buộc uống đủ số ngày, không tự ý ngưng khi vừa thấy giảm đau.</li>
-              <li>Liên hệ ngay phòng khám hoặc hotline <strong>1900 8888</strong> nếu có triệu chứng dị ứng, nổi mẩn hoặc sưng đau bất thường.</li>
+              <li>Liên hệ ngay phòng khám hoặc hotline <strong>${CLINIC_PHONE_PLACEHOLDER}</strong> nếu có triệu chứng dị ứng, nổi mẩn hoặc sưng đau bất thường.</li>
             </ul>
           </div>
         `,
@@ -1090,7 +1213,7 @@ export class MailService {
           </div>
 
           <p style="font-size: 12px; color: #64748b; text-align: center;">
-            Nếu cần hỗ trợ kỹ thuật gấp, vui lòng gọi Hotline: <strong>1900 8888</strong>
+            Nếu cần hỗ trợ kỹ thuật gấp, vui lòng gọi Hotline: <strong>${CLINIC_PHONE_PLACEHOLDER}</strong>
           </p>
         `,
       ),
@@ -1240,7 +1363,7 @@ export class MailService {
           </div>
 
           <p style="font-size: 12px; color: #64748b; text-align: center; margin-top: 16px;">
-            Nếu bạn có bất kỳ thắc mắc nào về phác đồ, vui lòng liên hệ trực tiếp Bác sĩ hoặc Hotline CSKH: <strong>1900 8888</strong>.
+            Nếu bạn có bất kỳ thắc mắc nào về phác đồ, vui lòng liên hệ trực tiếp Bác sĩ hoặc Hotline CSKH: <strong>${CLINIC_PHONE_PLACEHOLDER}</strong>.
           </p>
         `,
       ),
@@ -1315,7 +1438,7 @@ export class MailService {
           </div>
 
           <p style="font-size: 12px; color: #64748b; text-align: center; margin-top: 16px;">
-            Hotline cấp cứu & hỗ trợ nha khoa 24/7: <strong>1900 8888</strong>.
+            Hotline cấp cứu & hỗ trợ nha khoa 24/7: <strong>${CLINIC_PHONE_PLACEHOLDER}</strong>.
           </p>
         `,
       ),

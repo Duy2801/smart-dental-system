@@ -180,33 +180,44 @@ export class PatientService {
     };
   }
 
-  async findPatients(search?: string) {
+  async findPatients(search?: string, options: { visitedOnly?: boolean } = {}) {
     const q = search?.trim();
     const now = new Date();
+    const completedVisit = {
+      status: AppointmentStatus.COMPLETED,
+      scheduledAt: { lte: now },
+    };
     const patients = await this.prisma.patient.findMany({
-      where: q
-        ? {
-            OR: [
-              { patientCode: { contains: q, mode: 'insensitive' } },
-              {
-                fullName: { contains: q, mode: 'insensitive' },
-              },
-              { phone: { contains: q } },
-              { email: { contains: q, mode: 'insensitive' } },
-              {
-                user: {
-                  is: {
-                    OR: [
-                      { fullName: { contains: q, mode: 'insensitive' } },
-                      { phone: { contains: q } },
-                      { email: { contains: q, mode: 'insensitive' } },
-                    ],
+      where: {
+        // Trang "Bệnh nhân" của admin chỉ cần người đã khám xong ít nhất một lần:
+        // lọc ngay trong DB thay vì tải toàn bộ hồ sơ về rồi mới lọc.
+        ...(options.visitedOnly
+          ? { appointments: { some: completedVisit } }
+          : {}),
+        ...(q
+          ? {
+              OR: [
+                { patientCode: { contains: q, mode: 'insensitive' } },
+                {
+                  fullName: { contains: q, mode: 'insensitive' },
+                },
+                { phone: { contains: q } },
+                { email: { contains: q, mode: 'insensitive' } },
+                {
+                  user: {
+                    is: {
+                      OR: [
+                        { fullName: { contains: q, mode: 'insensitive' } },
+                        { phone: { contains: q } },
+                        { email: { contains: q, mode: 'insensitive' } },
+                      ],
+                    },
                   },
                 },
-              },
-            ],
-          }
-        : undefined,
+              ],
+            }
+          : {}),
+      },
       include: {
         user: { select: { fullName: true, phone: true, email: true } },
         appointments: {
@@ -234,9 +245,7 @@ export class PatientService {
 
     return patients.map((p) => {
       const identity = this.getPatientIdentity(p);
-      const age = p.dateOfBirth
-        ? new Date().getFullYear() - new Date(p.dateOfBirth).getFullYear()
-        : null;
+      const age = this.calculateAge(p.dateOfBirth, now);
       return {
         id: p.id,
         patientCode: p.patientCode,

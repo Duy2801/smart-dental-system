@@ -144,7 +144,7 @@ export function CachedClinicMap({
 
           {/* Surrounding Landmark POIs */}
           <g fill="#94a3b8" fontSize="10" fontWeight="600" fontFamily="system-ui, sans-serif">
-            <text x="610" y="90">Pizza 4P's Hoàng Văn Thụ</text>
+            <text x="610" y="90">Pizza 4P&apos;s Hoàng Văn Thụ</text>
             <text x="580" y="70">Umi Izakaya</text>
             <text x="490" y="220">Bánh Xèo Bà Dưỡng</text>
             <text x="730" y="250">Phố đi bộ</text>

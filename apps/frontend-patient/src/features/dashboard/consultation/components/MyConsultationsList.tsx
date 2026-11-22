@@ -246,7 +246,7 @@ export function MyConsultationsList({ onBookNew }: MyConsultationsListProps) {
 
                   {item.notes && (
                     <p className="text-xs text-slate-600 bg-white p-2.5 rounded-xl border border-slate-200/80 italic max-w-xl">
-                      "{item.notes}"
+                      &ldquo;{item.notes}&rdquo;
                     </p>
                   )}
                 </div>

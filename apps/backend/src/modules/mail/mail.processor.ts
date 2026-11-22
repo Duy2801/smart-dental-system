@@ -4,6 +4,8 @@ import { MailService } from './mail.service';
 
 type MailJob = {
   name: string;
+  /** Email lịch hẹn: true khi lịch còn chờ xác nhận */
+  pending?: boolean;
   email: string;
   locale?: 'en' | 'vi';
   otp?: string;
@@ -53,6 +55,7 @@ export class MailProcessor {
       scheduledAt: job.data.scheduledAt!,
       paymentLabel: job.data.paymentLabel,
       depositAmount: job.data.depositAmount,
+      pending: job.data.pending,
     });
   }
 

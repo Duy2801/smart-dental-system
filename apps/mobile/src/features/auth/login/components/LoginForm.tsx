@@ -167,21 +167,15 @@ const LoginForm = ({
 
   const handleGoogleLogin = async () => {
     setFormError('');
-    console.log('[LoginForm] Google login pressed', { role });
 
     try {
       const googleToken = await getGoogleMobileToken();
       if (!googleToken) {
-        console.log('[LoginForm] Google login cancelled');
         return;
       }
 
       const session = await googleLoginMutation.mutateAsync({
         ...googleToken,
-      });
-      console.log('[LoginForm] Google backend login completed', {
-        userId: session.user.id,
-        roles: session.user.roles,
       });
       await completeLogin(session);
     } catch (error) {

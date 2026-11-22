@@ -33,9 +33,14 @@ class DoctorAssistTest(unittest.TestCase):
         )
 
     def test_production_rejects_the_shared_development_key(self):
-        with patch.dict("os.environ", {"NODE_ENV": "production"}):
-            with self.assertRaises(RuntimeError):
-                get_settings()
+        # Không để file .env local ghi đè biến môi trường của test
+        with patch("app.config._apply_env_file", lambda: None):
+            for key in ("", "dev-local-key"):
+                with patch.dict("os.environ", {"NODE_ENV": "production", "AI_SERVICE_API_KEY": key}):
+                    with self.assertRaises(RuntimeError):
+                        get_settings()
+            with patch.dict("os.environ", {"NODE_ENV": "production", "AI_SERVICE_API_KEY": "a" * 64}):
+                self.assertEqual(get_settings().ai_service_api_key, "a" * 64)
 
     @patch(
         "app.services.doctor_assist_service.llm.complete_with_metadata",

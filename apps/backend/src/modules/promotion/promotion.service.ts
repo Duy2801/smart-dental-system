@@ -147,6 +147,14 @@ export class PromotionService {
       }
     }
 
+    this.assertValidPromotion({
+      name: dto.name,
+      discountType: dto.discount_type,
+      discountValue: dto.discount_value,
+      startDate: toPromotionStart(dto.start_date),
+      endDate: toPromotionEnd(dto.end_date),
+    });
+
     const promotion = await this.prisma.promotion.create({
       data: {
         code: codeUpper as string,
@@ -171,6 +179,41 @@ export class PromotionService {
     }
 
     return this.findOne(promotion.id);
+  }
+
+  /** Ràng buộc nghiệp vụ backend tự kiểm tra (không chỉ dựa vào form admin) */
+  private assertValidPromotion(input: {
+    name: string;
+    discountType: string;
+    discountValue: number;
+    startDate: Date;
+    endDate: Date;
+  }) {
+    if (!input.name?.trim()) {
+      throw new BadRequestException(
+        'Tên chương trình khuyến mãi không được để trống',
+      );
+    }
+    if (!(input.discountValue > 0)) {
+      throw new BadRequestException('Mức giảm phải lớn hơn 0');
+    }
+    // Giảm quá 100% làm số tiền sau giảm về 0 (miễn phí dịch vụ)
+    if (input.discountType === 'PERCENTAGE' && input.discountValue > 100) {
+      throw new BadRequestException(
+        'Mức giảm theo phần trăm không được vượt quá 100%',
+      );
+    }
+    if (
+      Number.isNaN(input.startDate.getTime()) ||
+      Number.isNaN(input.endDate.getTime())
+    ) {
+      throw new BadRequestException('Ngày áp dụng không hợp lệ');
+    }
+    if (input.endDate < input.startDate) {
+      throw new BadRequestException(
+        'Ngày kết thúc phải sau hoặc bằng ngày bắt đầu',
+      );
+    }
   }
 
   async update(id: string, dto: UpdatePromotionDto) {
@@ -208,6 +251,21 @@ export class PromotionService {
       data.startDate = toPromotionStart(dto.start_date);
     if (dto.end_date !== undefined) data.endDate = toPromotionEnd(dto.end_date);
     if (dto.is_active !== undefined) data.isActive = dto.is_active;
+
+    // Kiểm tra trên giá trị sau khi gộp (sửa một trường cũng không được tạo ra khuyến mãi sai)
+    this.assertValidPromotion({
+      name: dto.name ?? existing.name,
+      discountType: dto.discount_type ?? existing.discountType,
+      discountValue: dto.discount_value ?? Number(existing.discountValue),
+      startDate:
+        dto.start_date !== undefined
+          ? toPromotionStart(dto.start_date)
+          : existing.startDate,
+      endDate:
+        dto.end_date !== undefined
+          ? toPromotionEnd(dto.end_date)
+          : existing.endDate,
+    });
 
     await this.prisma.promotion.update({
       where: { id },

@@ -245,7 +245,7 @@ export function ConsultationDetailModal({
 
                   {refund.reason && (
                     <p className="text-[11px] text-slate-600 bg-slate-50 p-2 rounded-lg border">
-                      Lý do gửi hoàn tiền: "{refund.reason}"
+                      Lý do gửi hoàn tiền: &ldquo;{refund.reason}&rdquo;
                     </p>
                   )}
 

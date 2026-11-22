@@ -1,3 +1,4 @@
+import { randomBytes } from 'crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -103,6 +104,15 @@ function formatIctDateTime(value: Date): string {
 
 const DEFAULT_JITSI_DOMAIN =
   process.env.JITSI_DOMAIN || 'meet.darmstadt.social';
+
+/**
+ * Mã hoá đơn tư vấn video. Giữ tiền tố `INV-VC-` (PaymentService dựa vào đó để
+ * nhận biết hoá đơn tư vấn); thêm hậu tố ngẫu nhiên để hai lịch tạo cùng mili giây không trùng.
+ */
+function buildConsultationInvoiceCode(): string {
+  const suffix = randomBytes(3).toString('hex').toUpperCase();
+  return `INV-VC-${Date.now()}-${suffix}`;
+}
 
 function createMeetingUrl(consultationId?: string): string {
   const roomName = consultationId
@@ -908,7 +918,7 @@ export class VideoConsultationService implements OnModuleInit {
           include: consultInclude,
         });
 
-        const invoiceCode = `INV-VC-${Date.now()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+        const invoiceCode = buildConsultationInvoiceCode();
         const invoice = await tx.invoice.create({
           data: {
             invoiceCode,
@@ -1461,33 +1471,36 @@ export class VideoConsultationService implements OnModuleInit {
 
     const fee = Number(consultation.fee);
 
-    const invoices = await this.prisma.invoice.findMany({
-      where: {
-        patientId: patient.id,
-        invoiceType: InvoiceType.SERVICE,
-        status: {
-          in: [
-            InvoiceStatus.DRAFT,
-            InvoiceStatus.ISSUED,
-            InvoiceStatus.PARTIALLY_PAID,
-          ],
+    // Lịch cũ chưa có hoá đơn thì tạo bù. Trang thanh toán gọi API này mỗi 4 giây,
+    // nên khoá dòng lịch tư vấn để hai request đồng thời không tạo hai hoá đơn.
+    const invoice = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM video_consultations WHERE id = ${id}::uuid FOR UPDATE`;
+      const invoices = await tx.invoice.findMany({
+        where: {
+          patientId: patient.id,
+          invoiceType: InvoiceType.SERVICE,
+          status: {
+            in: [
+              InvoiceStatus.DRAFT,
+              InvoiceStatus.ISSUED,
+              InvoiceStatus.PARTIALLY_PAID,
+            ],
+          },
         },
-      },
-      orderBy: { issuedAt: 'desc' },
-    });
+        orderBy: { issuedAt: 'desc' },
+      });
 
-    let invoice = invoices.find((inv) => {
-      const items = Array.isArray(inv.items)
-        ? (inv.items as Array<Record<string, any>>)
-        : [];
-      return items.some((it) => it?.videoConsultationId === id);
-    });
+      const existing = invoices.find((inv) => {
+        const items = Array.isArray(inv.items)
+          ? (inv.items as Array<Record<string, any>>)
+          : [];
+        return items.some((it) => it?.videoConsultationId === id);
+      });
+      if (existing) return existing;
 
-    if (!invoice) {
-      const invoiceCode = `INV-VC-${Date.now().toString().slice(-6)}`;
-      invoice = await this.prisma.invoice.create({
+      return tx.invoice.create({
         data: {
-          invoiceCode,
+          invoiceCode: buildConsultationInvoiceCode(),
           patientId: patient.id,
           invoiceType: InvoiceType.SERVICE,
           subtotal: fee,
@@ -1506,7 +1519,7 @@ export class VideoConsultationService implements OnModuleInit {
           ],
         },
       });
-    }
+    });
 
     const paymentDetails = await this.paymentService.createPayment(
       user.userId,

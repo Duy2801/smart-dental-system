@@ -4,7 +4,8 @@ import type { PatientDetail, VisitMedicalRecord, VisitedPatient } from "./types"
 /** Chỉ lấy bệnh nhân đã có ít nhất một lần khám hoàn tất tại phòng khám */
 export async function getVisitedPatients(search: string) {
   const response = await apiClient.get<VisitedPatient[]>("/patients", {
-    params: { search: search.trim() || undefined },
+    // visited=true: backend chỉ trả người đã khám xong ít nhất một lần
+    params: { search: search.trim() || undefined, visited: true },
   });
   return (response.data ?? []).filter((patient) => patient.totalVisits > 0);
 }

@@ -59,7 +59,7 @@ export type TreatmentPlanRecord = {
   schedulePaymentStatus: string;
   invoices: InvoiceSummary[];
   steps: TreatmentPlanStepRecord[];
-  items?: Array<{ service?: string; [key: string]: any }>;
+  items?: Array<{ service?: string; [key: string]: unknown }>;
 };
 
 export type TreatmentPlanStepRecord = {

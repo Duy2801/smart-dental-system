@@ -23,6 +23,9 @@ type Props = {
   onPaymentConfirmed: () => void;
 };
 
+const isClosedStatus = (status?: string) =>
+  status === 'EXPIRED' || status === 'CANCELLED';
+
 export function ConsultationPaymentDetails({
   consultationId,
   bookingResult,
@@ -51,7 +54,8 @@ export function ConsultationPaymentDetails({
     initialData: initialPaymentData,
     refetchInterval: query => {
       const qData = unwrapData<ConsultationPaymentInfo>(query.state.data);
-      return qData?.isPaid ? false : 4000;
+      // Đã thanh toán, hết hạn hoặc đã huỷ thì dừng hỏi server
+      return qData?.isPaid || isClosedStatus(qData?.status) ? false : 4000;
     },
     enabled: Boolean(consultationId),
   });
@@ -110,6 +114,18 @@ export function ConsultationPaymentDetails({
   }
 
   const { isPaid, invoice, payment } = data;
+
+  if (!isPaid && isClosedStatus(data.status)) {
+    return (
+      <View style={styles.errorBox}>
+        <Text style={styles.errorText}>
+          {data.status === 'EXPIRED'
+            ? 'Lịch tư vấn đã hết hạn thanh toán (quá 15 phút). Khung giờ đã được mở lại, vui lòng KHÔNG chuyển khoản theo mã QR cũ và đặt lịch mới nếu cần.'
+            : 'Lịch tư vấn đã bị hủy, vui lòng không chuyển khoản cho lịch này.'}
+        </Text>
+      </View>
+    );
+  }
 
   if (isPaid) {
     return (

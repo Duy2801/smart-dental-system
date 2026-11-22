@@ -118,7 +118,7 @@ function DeleteModal({
               Xóa kế hoạch điều trị?
             </h3>
             <p className="mt-1 text-sm text-muted-foreground">
-              Kế hoạch <strong>"{plan.title}"</strong> của bệnh nhân{" "}
+              Kế hoạch <strong>&ldquo;{plan.title}&rdquo;</strong> của bệnh nhân{" "}
               <strong>{plan.patientName}</strong> sẽ bị xóa vĩnh viễn cùng tất
               cả các bước điều trị.
             </p>

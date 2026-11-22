@@ -100,6 +100,7 @@ export class PatientController {
     @CurrentUser() user: AuthenticatedUser,
     @Query('doctorId') doctorId?: string,
     @Query('search') search?: string,
+    @Query('visited') visited?: string,
   ) {
     const isDoctorOnly =
       user.roles.includes('DOCTOR') && !user.roles.includes('ADMIN');
@@ -114,7 +115,9 @@ export class PatientController {
     if (doctorId) {
       return this.patientService.findPatientsByDoctor(doctorId, search);
     }
-    return this.patientService.findPatients(search);
+    return this.patientService.findPatients(search, {
+      visitedOnly: visited === 'true',
+    });
   }
 
   @Post()

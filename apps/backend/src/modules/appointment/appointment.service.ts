@@ -170,6 +170,7 @@ export class AppointmentService {
       bookingSource: BookingSource.RECEPTIONIST,
       createdBy: staffUserId,
       skipOnlineBookingBlock: true,
+      notify: false,
     });
 
     if (dto.walkIn) {
@@ -297,6 +298,19 @@ export class AppointmentService {
       if (appointment.patientId) {
         await lockPatientSchedule(tx, appointment.patientId);
       }
+      // Đọc lại sau khi đã khoá: hai request đổi lịch gửi cùng lúc đều đọc thấy
+      // "chưa đổi lần nào" ở bước kiểm tra phía trên, nên phải kiểm tra lại tại đây.
+      const fresh = await tx.appointment.findUnique({
+        where: { id: appointment.id },
+        select: { status: true, rescheduleHistory: true },
+      });
+      const freshHistory = Array.isArray(fresh?.rescheduleHistory)
+        ? fresh.rescheduleHistory
+        : [];
+      if (!fresh || freshHistory.length >= 1) {
+        throw new ConflictException('appointment.reschedule_limit_reached');
+      }
+      this.ensurePatientRescheduleAllowed({ ...appointment, ...fresh });
       await this.ensurePatientHasNoOverlappingAppointment(
         appointment.patientId,
         appointment.createdBy,
@@ -317,7 +331,7 @@ export class AppointmentService {
         data: {
           scheduledAt,
           endAt,
-          rescheduleHistory: [...rescheduleHistory, previousSchedule],
+          rescheduleHistory: [...freshHistory, previousSchedule],
         },
         include: appointmentInclude,
       });
@@ -862,7 +876,11 @@ export class AppointmentService {
         });
       }
 
-      const targetUserId = patient?.userId || appointment.createdBy;
+      const targetUserId =
+        patient?.userId ||
+        (appointment.bookingSource === BookingSource.RECEPTIONIST
+          ? null
+          : appointment.createdBy);
       if (targetUserId) {
         const timeStr = new Intl.DateTimeFormat('vi-VN', {
           dateStyle: 'short',
@@ -1909,6 +1927,8 @@ export class AppointmentService {
     bookingSource: BookingSource;
     createdBy: string;
     skipOnlineBookingBlock?: boolean;
+    /** false: nơi gọi tự gửi thông báo phù hợp (tránh gửi trùng) */
+    notify?: boolean;
   }) {
     const scheduledAt = new Date(input.scheduledAt);
 
@@ -2068,20 +2088,25 @@ ${promoNote}`
       throw error;
     }
 
-    await this.queueAppointmentConfirmationEmail(appointment);
-
+    // Lịch vừa tạo còn PENDING: báo "đã tiếp nhận, chờ xác nhận". Email/thông báo
+    // "đã xác nhận" chỉ gửi khi lễ tân xác nhận (confirmAppointment).
     const notificationUserId = patient?.userId ?? input.createdBy;
-    if (notificationUserId) {
-      const dateStr = scheduledAt.toLocaleDateString('vi-VN');
-      const timeStr = scheduledAt.toLocaleTimeString('vi-VN', {
-        hour: '2-digit',
-        minute: '2-digit',
+    if (input.notify !== false) {
+      await this.queueAppointmentConfirmationEmail(appointment, {
+        pending: true,
       });
+    }
+    if (input.notify !== false && notificationUserId) {
+      const timeStr = new Intl.DateTimeFormat('vi-VN', {
+        dateStyle: 'short',
+        timeStyle: 'short',
+        timeZone: 'Asia/Ho_Chi_Minh',
+      }).format(scheduledAt);
       await this.notificationService.createNotification({
         userId: notificationUserId,
         type: 'APPOINTMENT_CONFIRMED',
-        title: 'Lịch hẹn đã được xác nhận',
-        content: `Cuộc hẹn ${treatmentMethod.name} vào ngày ${dateStr} lúc ${timeStr} đã được hệ thống tiếp nhận thành công.`,
+        title: 'Đã tiếp nhận lịch hẹn',
+        content: `Yêu cầu đặt lịch ${treatmentMethod.name} lúc ${timeStr} đã được tiếp nhận và đang chờ phòng khám xác nhận.`,
         appointmentId: appointment.id,
       });
     }
@@ -2102,14 +2127,18 @@ ${promoNote}`
     };
   }
 
-  private async queueAppointmentConfirmationEmail(appointment: {
-    scheduledAt: Date;
-    patient?: {
-      user?: { fullName: string; email: string | null } | null;
-    } | null;
-    doctor: { user: { fullName: string } };
-    treatmentMethod?: { name: string } | null;
-  }) {
+  private async queueAppointmentConfirmationEmail(
+    appointment: {
+      scheduledAt: Date;
+      patient?: {
+        user?: { fullName: string; email: string | null } | null;
+      } | null;
+      doctor: { user: { fullName: string } };
+      treatmentMethod?: { name: string } | null;
+      appointmentCode?: string | null;
+    },
+    options: { pending?: boolean } = {},
+  ) {
     const patientUser = appointment.patient?.user;
     if (!patientUser?.email) return;
 
@@ -2123,6 +2152,8 @@ ${promoNote}`
         scheduledAt: appointment.scheduledAt.toISOString(),
         paymentLabel: 'Thanh toan tai quay',
         depositAmount: 0,
+        appointmentCode: appointment.appointmentCode ?? undefined,
+        pending: options.pending ?? false,
       });
     } catch (error) {
       this.logger.warn(

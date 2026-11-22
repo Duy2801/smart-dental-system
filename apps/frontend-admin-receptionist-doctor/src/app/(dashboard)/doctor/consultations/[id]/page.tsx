@@ -601,7 +601,7 @@ export default function ConsultationRoomPage() {
                 </p>
               </div>
               <p className="text-[11px] text-muted-foreground">
-                Để kết thúc phiên khám, bấm nút <strong>"Kết thúc"</strong> màu đỏ ở thanh tác vụ trên cùng
+                Để kết thúc phiên khám, bấm nút <strong>&ldquo;Kết thúc&rdquo;</strong> màu đỏ ở thanh tác vụ trên cùng
               </p>
             </div>
           )}
