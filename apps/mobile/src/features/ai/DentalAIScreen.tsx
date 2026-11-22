@@ -17,6 +17,7 @@ import { useSelector } from 'react-redux';
 import { Screen } from '~src/components/ui';
 import { SCREEN_NAME } from '~src/constants/screenName';
 import { useKeyboardOverlap } from '~src/hooks/useKeyboardOverlap';
+import { presentChatbotMessage } from './messagePresentation';
 import type { RootState } from '~src/reducers/store';
 import {
   sendAiChatMessage,
@@ -259,7 +260,7 @@ export default function DentalAIScreen({ onDismiss }: DentalAIScreenProps) {
               isBot ? styles.botText : styles.userText,
             ]}
           >
-            {item.text}
+            {isBot ? presentChatbotMessage(item.text) : item.text}
           </Text>
         </View>
 

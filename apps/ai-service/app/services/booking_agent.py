@@ -1,7 +1,6 @@
 import asyncio
 import logging
 import re
-import unicodedata
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -17,6 +16,14 @@ from app.services.booking_tools import (
     fetch_patient_profiles,
     fetch_user_appointments,
     fetch_patient_busy_ranges,
+)
+from app.services.booking_person import (
+    extract_booking_person,
+    format_profile_list,
+    match_profiles_for_person,
+    normalize_text,
+    person_subject,
+    split_profile_matches,
 )
 
 logger = logging.getLogger(__name__)
@@ -35,12 +42,6 @@ Khong tu dat lich khi chua du cac buoc tren. Khong tu chon thay nguoi dung.
 Tat ca du lieu lich hen, dich vu, phuong phap, bac si va khung gio phai dua tren du lieu backend."""
 
 
-def normalize_text(text: str) -> str:
-    normalized = unicodedata.normalize("NFD", text.lower())
-    without_marks = "".join(ch for ch in normalized if unicodedata.category(ch) != "Mn")
-    return without_marks.replace("đ", "d").replace("Đ", "d")
-
-
 def compact_text(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", normalize_text(text)).strip()
 
@@ -48,6 +49,9 @@ def compact_text(text: str) -> str:
 def booking_target(text: str) -> Optional[str]:
     """Identify whether the requested patient is the user or someone else."""
     text_norm = normalize_text(text)
+    person = extract_booking_person(text)
+    if person and person.get("relation") != "SELF":
+        return "OTHER"
     other_markers = [
         "nguoi than",
         "nguoi nha",
@@ -75,7 +79,7 @@ def booking_target(text: str) -> Optional[str]:
         "cho em",
         "em toi",
     ]
-    if any(marker in text_norm for marker in other_markers):
+    if any(re.search(rf"\b{marker}\b", text_norm) for marker in other_markers):
         return "OTHER"
 
     self_markers = [
@@ -149,6 +153,9 @@ def booking_intent(text: str) -> bool:
         "ho so nguoi than",
     ]
     if any(key in text_norm for key in EXPLICIT_BOOKING):
+        return True
+    # "đặt cho bố tôi", "đặt lịch khám cho mẹ", "đặt hẹn giúp con"
+    if re.search(r"\bdat (lich |hen )?(kham )?(cho|giup|ho)\b", text_norm):
         return True
 
     family_booking_actions = [
@@ -265,28 +272,37 @@ def parse_new_patient_info(text: str) -> Dict[str, Any]:
         birth_year = datetime.now().year - age
         info["dateOfBirth"] = f"{birth_year}-01-01"
 
-    # Extract relationship
-    if any(k in text_norm for k in ["con", "be", "chau"]):
+    # Quan hệ: xét theo từng từ có ngữ cảnh ("cạo vôi" không phải "vợ", "bao giờ" không phải "bà")
+    person = extract_booking_person(text)
+    if person and person.get("relation"):
+        info["relationship"] = person["relation"]
+    elif "age" in info and re.search(r"\b(be|con|chau)\b", text_norm):
         info["relationship"] = "CHILD"
-    elif any(k in text_norm for k in ["vo", "chong"]):
-        info["relationship"] = "OTHER"
-    elif any(k in text_norm for k in ["me", "ba"]):
-        info["relationship"] = "MOTHER"
-    elif any(k in text_norm for k in ["cha", "bo"]):
-        info["relationship"] = "FATHER"
-    elif any(k in text_norm for k in ["anh", "em", "nguoi than", "nguoi khac"]):
-        info["relationship"] = "OTHER"
 
-    # Extract gender
-    if any(k in text_norm for k in ["nam", "trai", "be trai"]):
-        info["gender"] = "MALE"
-    elif any(k in text_norm for k in ["nu", "gai", "be gai"]):
-        info["gender"] = "FEMALE"
+    # Giới tính: chỉ nhận từ đứng riêng; "năm 1960" không phải "nam"
+    words = [w.lower() for w in re.findall(r"\w+", text, flags=re.UNICODE)]
+    marked = text_norm != text.lower()
+    for index, word in enumerate(words):
+        plain = normalize_text(word)
+        next_is_number = index + 1 < len(words) and words[index + 1].isdigit()
+        if plain == "trai" or (plain == "nam" and (word == "nam" if marked else not next_is_number)):
+            info["gender"] = "MALE"
+            break
+        if plain == "gai" or (plain == "nu" and (word == "nữ" if marked else True)):
+            info["gender"] = "FEMALE"
+            break
+    if "gender" not in info and person and person.get("gender"):
+        info["gender"] = person["gender"]
 
     # Extract phone
     phone_match = re.search(r"\b(0\d{9})\b", text)
     if phone_match:
         info["phone"] = phone_match.group(1)
+
+    # Tên đi kèm quan hệ ("mẹ tên Lan", "bé An") đã được tách chính xác ở trên
+    if person and person.get("name"):
+        info["fullName"] = person["name"]
+        return info
 
     # Extract name candidate
     name_match = re.search(
@@ -343,7 +359,10 @@ def multi_person_intent(text: str) -> bool:
         "cung mot luc",
         "cung nhau",
     ]
-    return any(k in text_norm for k in multi_keywords)
+    if any(k in text_norm for k in multi_keywords):
+        return True
+    # "vợ chồng tôi", "bố mẹ tôi", "mẹ con tôi" đều là hai người
+    return bool(re.search(r"\b(vo chong|bo me|ba me|cha me|me con|bo con|ong ba) (toi|minh|tui|em)\b", text_norm))
 
 
 def extract_requested_date(text: str) -> Optional[str]:
@@ -364,12 +383,82 @@ def extract_requested_date(text: str) -> Optional[str]:
         except ValueError:
             return None
 
-    if "hom nay" in text_norm:
+    # "25 tháng 12", "ngày 25/12" đã xử lý ở trên; "ngày 25 tháng 12"
+    month_match = re.search(r"\b(?:ngay )?(\d{1,2}) thang (\d{1,2})\b", text_norm)
+    if month_match:
+        day, month = int(month_match.group(1)), int(month_match.group(2))
+        try:
+            candidate = datetime(today.year, month, day)
+        except ValueError:
+            return None
+        if candidate.date() < today.date():
+            try:
+                candidate = datetime(today.year + 1, month, day)
+            except ValueError:
+                return None
+        return candidate.strftime("%Y-%m-%d")
+
+    if re.search(r"\bhom nay\b|\bsang nay\b|\bchieu nay\b|\btoi nay\b", text_norm):
         return today.strftime("%Y-%m-%d")
-    if any(key in text_norm for key in ["ngay mai", "sang mai", "chieu mai", "toi mai"]):
+    if re.search(r"\b(ngay|sang|chieu|toi|trua) mai\b|^mai\b|\bmai (sang|chieu|toi|trua)\b", text_norm):
         return (today + timedelta(days=1)).strftime("%Y-%m-%d")
-    if any(key in text_norm for key in ["ngay kia", "mot ngay kia"]):
+    # "mốt" không dấu trùng "một" nên chỉ nhận cụm rõ nghĩa
+    if re.search(r"\b(ngay kia|ngay mot)\b", text_norm):
         return (today + timedelta(days=2)).strftime("%Y-%m-%d")
+
+    weekday = _requested_weekday(text_norm)
+    if weekday is not None:
+        next_week = bool(re.search(r"\btuan (sau|toi)\b", text_norm))
+        days_ahead = (weekday - today.weekday()) % 7
+        if next_week:
+            # "thứ 3 tuần sau" = thứ 3 của tuần kế tiếp (tuần bắt đầu từ thứ 2)
+            days_ahead = (7 - today.weekday()) + weekday
+        return (today + timedelta(days=days_ahead)).strftime("%Y-%m-%d")
+
+    if re.search(r"\bcuoi tuan\b", text_norm):
+        days_ahead = (5 - today.weekday()) % 7  # thứ 7 gần nhất (hôm nay nếu đang thứ 7)
+        if re.search(r"\bcuoi tuan (sau|toi)\b", text_norm):
+            days_ahead += 7
+        return (today + timedelta(days=days_ahead)).strftime("%Y-%m-%d")
+
+    # "ngày 25" (không nêu tháng): ngày 25 sắp tới
+    day_only = re.search(r"\bngay (\d{1,2})\b(?! ?(thang|/|-|tuoi|lan|ngay))", text_norm)
+    if day_only:
+        day = int(day_only.group(1))
+        year, month = today.year, today.month
+        for _ in range(2):
+            try:
+                candidate = datetime(year, month, day)
+            except ValueError:
+                candidate = None
+            if candidate and candidate.date() >= today.date():
+                return candidate.strftime("%Y-%m-%d")
+            month += 1
+            if month > 12:
+                year, month = year + 1, 1
+    return None
+
+
+_WEEKDAY_WORDS = {
+    "2": 0, "hai": 0,
+    "3": 1, "ba": 1,
+    "4": 2, "tu": 2,
+    "5": 3, "nam": 3,
+    "6": 4, "sau": 4,
+    "7": 5, "bay": 5,
+}
+
+
+def _requested_weekday(text_norm: str) -> Optional[int]:
+    """"thứ 7", "thứ bảy", "t7", "chủ nhật", "cn" -> 0 (thứ 2) .. 6 (chủ nhật)."""
+    if re.search(r"\b(chu nhat|cn)\b", text_norm):
+        return 6
+    match = re.search(r"\bthu (2|3|4|5|6|7|hai|ba|tu|nam|sau|bay)\b", text_norm)
+    if match:
+        return _WEEKDAY_WORDS[match.group(1)]
+    match = re.search(r"\bt([2-7])\b", text_norm)
+    if match:
+        return _WEEKDAY_WORDS[match.group(1)]
     return None
 
 
@@ -383,10 +472,22 @@ def date_has_passed(date_iso: str) -> bool:
 
 def extract_time_from_text(text: str) -> Optional[str]:
     text_norm = normalize_text(text)
-    match = re.search(r"\b(\d{1,2})(?:[h:](\d{2})?| gio)\b", text_norm)
+    # 8h, 8h30, 8:30, 8g30, 8 giờ, 8 giờ 30, 8h rưỡi, 8 rưỡi
+    match = re.search(r"\b(\d{1,2})\s*(?:gio|h|g|:)\s*(\d{2}|ruoi)?(?!\w)", text_norm) or re.search(
+        r"\b(\d{1,2}) (ruoi)\b", text_norm
+    )
     if match:
         hour = int(match.group(1))
-        minute = int(match.group(2)) if match.group(2) else 0
+        minute_part = match.group(2)
+        minute = 30 if minute_part == "ruoi" else int(minute_part) if minute_part else 0
+        if minute > 59:
+            return None
+        # "chiều 3h", "tối 7 giờ" -> 15:00, 19:00
+        # ("tôi" không dấu cũng là "toi" nên chỉ nhận "tối" có dấu hoặc "buổi tối/tối nay")
+        lower = text.lower()
+        afternoon = re.search(r"\b(chiều|tối)\b", lower) or re.search(r"\bchieu\b|\bbuoi toi\b|\btoi nay\b", text_norm)
+        if hour <= 9 and afternoon and not re.search(r"\bsáng\b", lower):
+            hour += 12
         if 7 <= hour <= 20:
             return f"{hour:02d}:{minute:02d}"
     return None
@@ -402,6 +503,28 @@ def format_money(value: Any) -> str:
 def first_method(service: Dict[str, Any]) -> Dict[str, Any]:
     methods = service.get("treatmentMethods") or []
     return methods[0] if methods else {}
+
+
+BOOKING_STATE_KEYS = [
+    "patientId",
+    "patientName",
+    "serviceId",
+    "serviceName",
+    "treatmentMethodId",
+    "treatmentMethodName",
+    "date",
+    "time",
+    "doctorId",
+    "doctorName",
+    "confirmBooking",
+    "creatingNewPatient",
+    "newPatientName",
+    "newPatientRelationship",
+    "newPatientDob",
+    "newPatientGender",
+    "newPatientPhone",
+    "newPatientAge",
+]
 
 
 def merge_state(body: ChatRequest) -> Dict[str, Any]:
@@ -471,19 +594,27 @@ def with_state(state: Dict[str, Any], extra: Dict[str, Any]) -> Dict[str, Any]:
     return {**extra, "bookingState": next_state}
 
 
-def new_patient_form_metadata(state: Dict[str, Any]) -> Dict[str, Any]:
-    """Metadata yêu cầu frontend hiển thị form "Thông tin người khám" trong tin nhắn."""
+def new_patient_form_metadata(
+    state: Dict[str, Any],
+    defaults: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Metadata yêu cầu frontend hiển thị form "Thông tin người khám" trong tin nhắn.
+
+    `defaults` chỉ điền sẵn vào form (vd. tên khách vừa nhắc), không lưu vào state,
+    để hồ sơ chỉ được tạo khi khách tự gửi form.
+    """
     metadata = with_state(state, {"creatingNewPatient": True})
-    metadata["form"] = {
-        "type": "new_patient",
-        "defaults": {
-            "fullName": state.get("newPatientName") or "",
-            "phone": state.get("newPatientPhone") or "",
-            "dateOfBirth": state.get("newPatientDob") or "",
-            "relationship": state.get("newPatientRelationship") or "CHILD",
-            "gender": state.get("newPatientGender") or "",
-        },
+    form_defaults = {
+        "fullName": state.get("newPatientName") or "",
+        "phone": state.get("newPatientPhone") or "",
+        "dateOfBirth": state.get("newPatientDob") or "",
+        "relationship": state.get("newPatientRelationship") or "CHILD",
+        "gender": state.get("newPatientGender") or "",
     }
+    for key, value in (defaults or {}).items():
+        if value:
+            form_defaults[key] = value
+    metadata["form"] = {"type": "new_patient", "defaults": form_defaults}
     return metadata
 
 
@@ -785,7 +916,11 @@ def find_patient_by_text(text: str, patients: List[Dict[str, Any]]) -> Optional[
         "chinh toi",
         "chinh chu",
     ]
-    if any(word in text_norm for word in self_words):
+    # "cho tôi hỏi/biết/xem" là cách nói, không phải đặt cho bản thân
+    self_check_text = re.sub(r"\bcho (toi|minh) (hoi|biet|xem|duoc hoi)\b", " ", text_norm)
+    person = extract_booking_person(text)
+    mentions_other_person = bool(person and person.get("relation") != "SELF")
+    if not mentions_other_person and any(word in self_check_text for word in self_words):
         primary = next((p for p in patients if p.get("isPrimary") and p.get("canBook", True)), None)
         if primary:
             return primary
@@ -871,17 +1006,33 @@ def find_doctor_by_text(text: str, doctors: List[Dict[str, Any]]) -> Optional[Di
 
 def wants_confirmation(text: str) -> bool:
     text_norm = compact_text(text)
-    return any(
-        word in text_norm
-        for word in [
-            "xac nhan",
-            "dong y",
-            "ok",
-            "oke",
-            "dat di",
-            "chot",
-            "chot lich",
-        ]
+    lower = text.lower()
+    # "không đồng ý", "chưa xác nhận", "đừng đặt", "hủy" là từ chối, không phải xác nhận
+    typed_without_marks = normalize_text(lower) == lower
+    if re.search(r"\b(không|chưa|đừng|huỷ|hủy|thôi)\b", lower) or (
+        typed_without_marks and re.search(r"\b(khong|chua|huy|thoi)\b", text_norm)
+    ):
+        return False
+    return bool(
+        re.search(
+            r"\b(xac nhan|dong y|ok|oke|okay|okie|yes|dat di|dat luon|chot|chot lich|dung roi|duoc roi|nhat tri)\b",
+            text_norm,
+        )
+    )
+
+
+def wants_abort_booking(text: str) -> bool:
+    """Khách muốn dừng thao tác đặt lịch đang làm dở ("thôi không đặt nữa")."""
+    norm = compact_text(text)
+    if "lich hen" in norm:
+        # "hủy lịch hẹn ngày mai" là hủy lịch đã đặt, không phải dừng thao tác
+        return False
+    return bool(
+        re.search(
+            r"\b(khong dat nua|thoi khong dat|thoi khoi dat|huy dat lich|dung dat lich|huy thao tac|"
+            r"thoi bo qua|khong can dat|de sau|de luc khac|thoi khong can)\b",
+            norm,
+        )
     )
 
 
@@ -975,6 +1126,12 @@ def is_general_inquiry(text: str) -> bool:
         "khi nao",
         "co nen",
         "duoc khong",
+        "may tuoi",
+        "thi nen",
+        "nen lam gi",
+        "bao lau",
+        "co sao khong",
+        "lam sao",
     ]
     has_question_form = (
         "?" in text
@@ -1101,14 +1258,6 @@ RELATION_WORDS = {
     "nguoi": None,
 }
 
-RELATION_LABELS = {
-    "SELF": "Bản thân",
-    "FATHER": "Bố",
-    "MOTHER": "Mẹ",
-    "CHILD": "Con",
-    "OTHER": "Người thân",
-}
-
 # Từ không thể là một phần của tên riêng (gặp thì dừng lấy tên)
 NAME_STOP_WORDS = {
     "ma", "kiem", "tra", "xem", "cho", "toi", "minh", "tui", "em", "co", "khong", "da", "dat",
@@ -1207,17 +1356,6 @@ def is_profile_lookup_topic(text: str, history) -> bool:
     return False
 
 
-def format_profile_list(patients: List[Dict[str, Any]]) -> str:
-    lines = []
-    for patient in patients:
-        label = "Chủ tài khoản" if patient.get("isPrimary") else RELATION_LABELS.get(
-            str(patient.get("relationship") or ""), "Người thân"
-        )
-        name = patient.get("fullName") or patient.get("patientCode") or "Hồ sơ"
-        lines.append(f"• {name} ({label})")
-    return "\n".join(lines)
-
-
 def profile_not_found_reply(reference: Dict[str, Any], patients: List[Dict[str, Any]]) -> ChatResponse:
     relation_word = reference.get("relationWord") or "người thân"
     name = reference.get("name")
@@ -1246,6 +1384,255 @@ def profile_not_found_reply(reference: Dict[str, Any], patients: List[Dict[str, 
             {"type": "quick_reply", "label": "Xem lịch hẹn của tôi", "value": "Kiểm tra lịch hẹn của tôi", "metadata": {}},
         ],
     )
+
+
+def asks_profile_existence(text: str) -> bool:
+    """Khách hỏi một người đã có hồ sơ chưa ("mẹ tôi có hồ sơ chưa"), không hỏi lịch hẹn."""
+    norm = f" {compact_text(text)} "
+    return " ho so " in norm and " lich " not in norm
+
+
+def _select_patient_suggestion(patient: Dict[str, Any], state: Dict[str, Any]) -> Dict[str, Any]:
+    name = patient.get("fullName") or patient.get("patientCode") or "Người khám"
+    return {
+        "type": "patient",
+        "label": f"Đặt lịch cho {name}",
+        "value": f"Đặt lịch cho {name}",
+        "metadata": with_state(
+            state,
+            {"patientId": patient.get("id"), "patientName": name, "creatingNewPatient": False},
+        ),
+    }
+
+
+def _create_for_person_value(person: Dict[str, Any]) -> str:
+    label = person.get("label") or "người thân"
+    name = person.get("name")
+    if name and label in ("bé", "con", "cháu"):
+        return f"Đặt lịch cho {label} {name}"
+    if name:
+        return f"Đặt lịch cho {label} tôi tên {name}"
+    return f"Đặt lịch cho {label} của tôi"
+
+
+def profile_existence_reply(person: Dict[str, Any], patients: List[Dict[str, Any]]) -> ChatResponse:
+    """Trả lời chắc chắn theo dữ liệu thật: người này đã có hồ sơ trong tài khoản chưa."""
+    subject = person_subject(person)
+    label = person.get("label") or "người thân"
+    matches = match_profiles_for_person(person, patients)
+    if matches:
+        bookable = [p for p in matches if p.get("canBook", True)]
+        reply = f"Dạ có ạ. Tài khoản của quý khách đã có hồ sơ của {subject}:\n{format_profile_list(matches)}"
+        if bookable:
+            reply += "\n\nQuý khách có muốn mình đặt lịch khám luôn không ạ?"
+        else:
+            reply += "\n\nHồ sơ này hiện chưa thể đặt lịch online, quý khách vui lòng liên hệ lễ tân để được hỗ trợ ạ."
+        return ChatResponse(
+            reply=reply,
+            should_book=False,
+            suggestions=[_select_patient_suggestion(p, {}) for p in bookable[:4]],
+        )
+
+    profiles = format_profile_list(patients)
+    if person.get("relation") == "OTHER" and not person.get("name"):
+        # Hồ sơ "Người thân" không ghi rõ là vợ, ông, anh... nên không khẳng định được
+        reply = (
+            f"Dạ, hồ sơ người thân trong hệ thống chỉ ghi chung là \"Người thân\", nên mình chưa xác định "
+            f"được hồ sơ nào là của {subject} ạ."
+        )
+    else:
+        reply = f"Dạ, mình đã kiểm tra: trong tài khoản của quý khách hiện chưa có hồ sơ của {subject} ạ."
+    if profiles:
+        reply += f"\n\nCác hồ sơ đang có trong tài khoản:\n{profiles}"
+    reply += f"\n\nQuý khách có muốn tạo hồ sơ cho {label} và đặt lịch khám luôn không ạ?"
+    return ChatResponse(
+        reply=reply,
+        should_book=False,
+        suggestions=[
+            {
+                "type": "quick_reply",
+                "label": f"Tạo hồ sơ và đặt lịch cho {label}",
+                "value": _create_for_person_value(person),
+                "metadata": {},
+            }
+        ],
+    )
+
+
+def resolve_person_for_booking(
+    person: Dict[str, Any],
+    patients: List[Dict[str, Any]],
+    state: Dict[str, Any],
+    answering_new_patient: bool,
+    notes: List[str],
+) -> Optional[ChatResponse]:
+    """Đối chiếu người được nhắc tới (mẹ, bố, bé An...) với hồ sơ thật của tài khoản.
+
+    - Đúng 1 hồ sơ khớp: chọn luôn và báo cho khách biết, rồi đi tiếp các bước.
+    - Nhiều hồ sơ khớp: hỏi khách chọn trong đúng các hồ sơ đó.
+    - Không có hồ sơ: nói rõ là chưa có, mở form tạo hồ sơ đã điền sẵn quan hệ/tên.
+    Trả về None khi đã chọn được hồ sơ (hoặc để luồng tạo hồ sơ hiện tại xử lý tiếp).
+    """
+    subject = person_subject(person)
+    label = person.get("label") or "người thân"
+    relation = person.get("relation") or "OTHER"
+    all_matches, loose_matches = split_profile_matches(person, patients)
+    matches = [p for p in all_matches if p.get("canBook", True)]
+    loose_bookable = [p for p in loose_matches if p.get("canBook", True)]
+
+    if not all_matches and loose_bookable and not answering_new_patient:
+        # Không giữ tên vừa nhắc: nếu khách bấm "Tạo hồ sơ mới" thì phải điền form đầy đủ
+        state.pop("newPatientName", None)
+        state["newPatientRelationship"] = relation
+        return ChatResponse(
+            reply=(
+                f"Dạ, tài khoản có hồ sơ trùng tên nhưng đang ghi quan hệ khác với {subject}:\n"
+                f"{format_profile_list(loose_bookable)}\n\n"
+                f"Nếu đúng là người này, quý khách chọn hồ sơ bên dưới; nếu không, quý khách tạo hồ sơ mới cho {label} nhé ạ."
+            ),
+            should_book=True,
+            suggestions=patient_suggestions(loose_bookable, state),
+            metadata=with_state(state, {}),
+        )
+
+    if len(matches) == 1:
+        chosen = matches[0]
+        name = chosen.get("fullName") or chosen.get("patientCode") or "người khám"
+        state.update({"patientId": chosen.get("id"), "patientName": name, "creatingNewPatient": False})
+        for key in ["newPatientName", "newPatientAge", "newPatientDob", "newPatientPhone", "newPatientRelationship", "newPatientGender"]:
+            state.pop(key, None)
+        notes.append(f"Dạ, tài khoản của quý khách đã có hồ sơ của {subject}: {name}. Mình đặt lịch cho {name} nhé.")
+        return None
+
+    if len(matches) > 1:
+        return ChatResponse(
+            reply=f"Dạ, tài khoản có {len(matches)} hồ sơ khớp với {subject}. Quý khách muốn đặt lịch cho hồ sơ nào ạ?",
+            should_book=True,
+            suggestions=patient_suggestions(matches, state),
+            metadata=with_state(state, {}),
+        )
+
+    if all_matches:
+        names = ", ".join(str(p.get("fullName") or "") for p in all_matches)
+        others = [p for p in patients if p.get("canBook", True) and p not in all_matches]
+        return ChatResponse(
+            reply=(
+                f"Dạ, hồ sơ {names} hiện chưa thể đặt lịch online từ tài khoản này. "
+                "Quý khách vui lòng liên hệ lễ tân để được hỗ trợ, hoặc chọn hồ sơ khác ạ."
+            ),
+            should_book=True,
+            suggestions=patient_suggestions(others, state),
+            metadata=with_state(state, {}),
+        )
+
+    if answering_new_patient:
+        # Khách đang trả lời câu hỏi tên/form tạo hồ sơ mới: để luồng tạo hồ sơ xử lý
+        return None
+
+    state.pop("newPatientName", None)
+    state["newPatientRelationship"] = relation
+    if person.get("gender"):
+        state["newPatientGender"] = person["gender"]
+
+    others = [p for p in patients if p.get("relationship") == "OTHER" and p.get("canBook", True)]
+    if relation == "OTHER" and not person.get("name") and others:
+        state["creatingNewPatient"] = False
+        return ChatResponse(
+            reply=(
+                f"Dạ, các hồ sơ người thân trong tài khoản chỉ ghi chung là \"Người thân\", nên mình chưa chắc hồ sơ nào là của {subject}:\n"
+                f"{format_profile_list(others)}\n\n"
+                f"Quý khách chọn đúng hồ sơ bên dưới, hoặc tạo hồ sơ mới cho {label} nhé ạ."
+            ),
+            should_book=True,
+            suggestions=patient_suggestions(others, state),
+            metadata=with_state(state, {}),
+        )
+
+    state["creatingNewPatient"] = True
+    reply = f"Dạ, mình đã kiểm tra: trong tài khoản của quý khách hiện chưa có hồ sơ của {subject}."
+    profiles = format_profile_list(patients)
+    if profiles:
+        reply += f"\n\nCác hồ sơ đang có:\n{profiles}"
+    reply += (
+        f"\n\nĐể đặt lịch cho {label}, quý khách vui lòng điền **Họ và tên đầy đủ** và thông tin của {label} "
+        "vào form bên dưới. Mình sẽ tạo hồ sơ rồi tiếp tục các bước đặt lịch ngay ạ."
+    )
+    return ChatResponse(
+        reply=reply,
+        should_book=True,
+        suggestions=[],
+        metadata=new_patient_form_metadata(
+            state,
+            {"fullName": person.get("name") or "", "relationship": relation, "gender": person.get("gender") or ""},
+        ),
+    )
+
+
+_DEFAULT_SUGGESTIONS = [
+    {"type": "quick_reply", "label": "Đặt lịch khám", "value": "Tôi muốn đặt lịch khám", "metadata": {}},
+    {"type": "quick_reply", "label": "Bảng giá dịch vụ", "value": "Cho tôi xem bảng giá dịch vụ", "metadata": {}},
+]
+
+CAPABILITIES_TEXT = (
+    "Mình là Trợ lý AI của Nha khoa Smart Dental. Mình có thể:\n"
+    "• Đặt lịch khám cho quý khách hoặc người thân ngay trong khung chat\n"
+    "• Tư vấn dịch vụ, bảng giá, khuyến mãi và đội ngũ bác sĩ\n"
+    "• Cho biết giờ làm việc, địa chỉ, hotline, gói tư vấn video\n"
+    "• Xem lịch hẹn của quý khách và hướng dẫn đổi/hủy lịch\n"
+    "• Giải đáp thắc mắc răng miệng thường gặp (bác sĩ sẽ khám để chẩn đoán chính xác)"
+)
+
+
+def small_talk_reply(text: str, has_history: bool) -> Optional[ChatResponse]:
+    """Câu xã giao ngắn: trả lời ngay, không cần gọi LLM (nhanh, không lạc đề)."""
+    norm = compact_text(text)
+    words = norm.split()
+    if len(words) > 7:
+        return None
+    if re.fullmatch(r"(da |vang |ok |oke )?(cam on|thank you|thanks|thank|cam on ban|cam on nhieu|cam on nhe|cam on em|cam on a|tks|thanks ban)( nhieu| nhe| a| nha| ban| em)*", norm):
+        return ChatResponse(
+            reply="Dạ, không có gì ạ! Quý khách cần mình hỗ trợ thêm gì cứ nhắn nhé 😊",
+            should_book=False,
+            suggestions=_DEFAULT_SUGGESTIONS,
+        )
+    if re.fullmatch(r"(tam biet|bye|bye bye|goodbye|hen gap lai|chao nhe|chao ban)( nhe| nha| a| ban| em)*", norm):
+        return ChatResponse(
+            reply="Dạ, cảm ơn quý khách đã liên hệ Nha khoa Smart Dental. Chúc quý khách một ngày tốt lành!",
+            should_book=False,
+        )
+    if re.search(r"\b(ban|em|may) (la ai|la gi|ten gi|lam duoc gi|giup duoc gi|ho tro duoc gi|co the lam gi|biet lam gi)\b", norm) or norm in {
+        "ban la ai", "ban giup gi duoc", "tro ly la ai", "ban co the giup gi",
+    }:
+        return ChatResponse(reply=f"Dạ, {CAPABILITIES_TEXT}\n\nQuý khách cần mình hỗ trợ gì ạ?", should_book=False, suggestions=_DEFAULT_SUGGESTIONS)
+    if has_history and norm in {"hi", "hello", "xin chao", "chao", "alo", "chao ban", "chao em", "helo"}:
+        return ChatResponse(reply="Dạ, mình đây ạ! Quý khách cần mình hỗ trợ gì thêm không ạ?", should_book=False, suggestions=_DEFAULT_SUGGESTIONS)
+    if norm in {"ok", "oke", "okay", "uh", "u", "um", "vang", "da", "duoc", "ok ban", "ok em", "da vang", "vang a", "ok a"}:
+        return ChatResponse(reply="Dạ vâng ạ. Quý khách cần mình hỗ trợ thêm gì không ạ?", should_book=False, suggestions=_DEFAULT_SUGGESTIONS)
+    if not re.search(r"[a-z]", norm) or (len(words) == 1 and len(norm) <= 2 and norm not in {"cn", "t7"}):
+        # Chỉ có ký tự lạ/emoji hoặc gõ nhầm 1-2 ký tự
+        return ChatResponse(
+            reply="Dạ, mình chưa hiểu ý quý khách. Quý khách có thể nói rõ hơn, ví dụ: \"đặt lịch cạo vôi ngày mai\" hoặc \"giá niềng răng bao nhiêu\" ạ.",
+            should_book=False,
+            suggestions=_DEFAULT_SUGGESTIONS,
+        )
+    return None
+
+
+# Quy định luôn gửi kèm cho LLM (không phụ thuộc RAG) — khớp với backend
+CLINIC_POLICY_BLOCK = """Quy định đặt lịch của phòng khám (luôn đúng):
+- Đặt online cần đăng nhập; đặt qua chat cho từng người một; mỗi người tối đa 3 lịch chờ xác nhận và 5 lịch trong 7 ngày.
+- Lịch mới đặt ở trạng thái Chờ xác nhận, phòng khám xác nhận sau. Nên đến trước 10–15 phút.
+- Đổi lịch: tối đa 1 lần, trước giờ hẹn ít nhất 6 tiếng, tại mục Đặt lịch khám → mở lịch hẹn → Đổi lịch. Hủy: gửi yêu cầu hủy trong chi tiết lịch hẹn. Trợ lý chưa tự đổi/hủy được.
+- Vắng mặt từ 3 lần: tạm không đặt online được, cần liên hệ lễ tân.
+- Chi phí khám, điều trị thanh toán tại quầy sau khi bác sĩ báo giá chính thức.
+- Tư vấn video: đặt ở mục Tư vấn, thanh toán chuyển khoản QR trong 15 phút; hủy trước >24 tiếng hoàn 100%, 4–24 tiếng hoàn 50%, dưới 4 tiếng không hoàn; bác sĩ không vào phòng hoàn 100%.
+"""
+
+
+def unique_service_match(text: str, services: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Dịch vụ khớp theo từ khóa ("cạo vôi" -> "Cạo vôi răng") khi chỉ có đúng một dịch vụ phù hợp."""
+    candidates = relevant_services(text, services, limit=2)
+    return candidates[0] if len(candidates) == 1 else None
 
 
 WEEKDAY_LABELS = {
@@ -1422,6 +1809,16 @@ BẢO MẬT VÀ PHẠM VI:
 
 class BookingAgent:
     async def process_chat(self, body: ChatRequest) -> ChatResponse:
+        notes: List[str] = []
+        response = await self._process_chat(body, notes)
+        if notes:
+            # Câu tiếp theo không cần mở đầu lại bằng "Dạ, ..."
+            rest = re.sub(r"^Dạ,\s*", "", response.reply)
+            rest = rest[:1].upper() + rest[1:]
+            response.reply = "\n".join(notes) + "\n\n" + rest
+        return response
+
+    async def _process_chat(self, body: ChatRequest, notes: List[str]) -> ChatResponse:
         user_msg = body.message.strip()
         # Form "Thông tin người khám" gửi dữ liệu có cấu trúc qua metadata. Không
         # phân tích câu chữ của tin nhắn đó nữa, tránh lấy nhầm ngày sinh làm
@@ -1455,6 +1852,8 @@ class BookingAgent:
                 state["patientName"] = body.patient_name
         else:
             state = merge_state(body)
+        # Khách đang trả lời bước tạo hồ sơ mới (gõ tên hoặc gửi form)
+        answering_new_patient = bool(state.get("creatingNewPatient")) or form_submitted
 
         # Disambiguate General Inquiry vs Booking Intent
         is_inquiry = is_general_inquiry(user_msg) and not is_booking_step_answer(
@@ -1470,6 +1869,21 @@ class BookingAgent:
             or (state.get("date") and state.get("time"))
             or state.get("confirmBooking")
         )
+
+        if booking_in_progress and wants_abort_booking(user_msg):
+            cleared = {key: None for key in BOOKING_STATE_KEYS}
+            return ChatResponse(
+                reply=(
+                    "Dạ, mình đã dừng thao tác đặt lịch, chưa có lịch hẹn nào được tạo ạ. "
+                    "Khi nào cần, quý khách cứ nhắn \"đặt lịch\" để mình hỗ trợ lại nhé."
+                ),
+                should_book=False,
+                metadata={"bookingState": cleared},
+                suggestions=[
+                    {"type": "quick_reply", "label": "Đặt lịch khám", "value": "Tôi muốn đặt lịch khám", "metadata": {"bookingState": cleared}},
+                    {"type": "quick_reply", "label": "Bảng giá dịch vụ", "value": "Cho tôi xem bảng giá dịch vụ", "metadata": {"bookingState": cleared}},
+                ],
+            )
 
         if is_inquiry:
             wants_booking = False
@@ -1526,6 +1940,50 @@ class BookingAgent:
             state.update({"time": None, "confirmBooking": None})
         elif wants_change(user_msg, "doctor"):
             state.update({"doctorId": None, "doctorName": None, "confirmBooking": None})
+
+        # Bác sĩ, dịch vụ, ngày, giờ khách nêu trong câu: ghi nhận trước để không bị
+        # mất khi phải dừng lại hỏi người khám / mở form tạo hồ sơ.
+        typed_doctor = find_doctor_by_text(user_msg, doctors)
+        if typed_doctor and not state.get("doctorId"):
+            doc_name = (
+                typed_doctor.get("fullName")
+                or typed_doctor.get("name")
+                or (typed_doctor.get("user") or {}).get("fullName")
+            )
+            state["doctorId"] = typed_doctor.get("id")
+            state["doctorName"] = doc_name
+
+        typed_service = None
+        if not state.get("serviceId"):
+            typed_service = find_service_by_text(user_msg, services) or unique_service_match(user_msg, services)
+        if typed_service:
+            state.update(
+                {
+                    "serviceId": typed_service.get("id"),
+                    "serviceName": typed_service.get("name"),
+                    "treatmentMethodId": None,
+                    "treatmentMethodName": None,
+                    "date": None,
+                    "time": None,
+                }
+            )
+            # "nhổ răng khôn" -> lưu luôn phương pháp, không hỏi lại
+            named_method = find_method_by_text(user_msg, typed_service)
+            if named_method and len(typed_service.get("treatmentMethods") or []) > 1:
+                state.update(
+                    {
+                        "treatmentMethodId": named_method.get("id"),
+                        "treatmentMethodName": named_method.get("name"),
+                    }
+                )
+
+        typed_date = extract_requested_date(user_msg)
+        if typed_date:
+            state.update({"date": typed_date, "time": None})
+
+        typed_time = extract_time_from_text(user_msg)
+        if typed_time:
+            state.update({"time": typed_time})
 
         # Detect booking for someone else or creation of a new patient profile
         user_norm = normalize_text(user_msg)
@@ -1617,8 +2075,11 @@ class BookingAgent:
 
         # If agent is in creatingNewPatient state, check if user simply typed a full name (e.g. "Bé Ti", "Nguyễn Văn A")
         typed_patient = find_patient_by_text(user_msg, patients)
-        if state.get("creatingNewPatient") and not state.get("newPatientName") and not typed_patient:
-            if len(user_msg.split()) <= 4 and not booking_intent(user_msg):
+        # (đang ở bước hỏi tên thì lấy đúng nguyên văn khách gõ, vd. "Bé Su")
+        if state.get("creatingNewPatient") and not typed_patient and (
+            not state.get("newPatientName") or (answering_new_patient and not form_submitted)
+        ):
+            if user_msg and len(user_msg.split()) <= 4 and not booking_intent(user_msg):
                 state["newPatientName"] = user_msg.strip().title()
 
         # If user explicitly selected or mentioned an existing patient:
@@ -1639,6 +2100,23 @@ class BookingAgent:
                 "newPatientGender",
             ]:
                 state.pop(key, None)
+
+        # Khách nhắc tới một người cụ thể (mẹ, bố tôi, bé An, ông nội...): đối chiếu
+        # với hồ sơ thật thay vì hỏi chung chung "đặt cho người thân nào".
+        if (
+            not typed_patient
+            and not form_submitted
+            and body.created_by_user_id
+            and not state.get("patientId")
+            and not wants_book_for_self
+        ):
+            person = extract_booking_person(user_msg)
+            if person and not person.get("generic"):
+                resolved = resolve_person_for_booking(
+                    person, patients, state, answering_new_patient, notes
+                )
+                if resolved is not None:
+                    return resolved
 
         # If user explicitly wants to book for self, auto-select primary patient profile
         if wants_book_for_self and not state.get("patientId") and patients:
@@ -1674,38 +2152,6 @@ class BookingAgent:
                     suggestions=[],
                     metadata=new_patient_form_metadata(state),
                 )
-
-        # Early Doctor extraction from text
-        typed_doctor = find_doctor_by_text(user_msg, doctors)
-        if typed_doctor and not state.get("doctorId"):
-            doc_name = (
-                typed_doctor.get("fullName")
-                or typed_doctor.get("name")
-                or (typed_doctor.get("user") or {}).get("fullName")
-            )
-            state["doctorId"] = typed_doctor.get("id")
-            state["doctorName"] = doc_name
-
-        typed_service = find_service_by_text(user_msg, services)
-        if typed_service and not state.get("serviceId"):
-            state.update(
-                {
-                    "serviceId": typed_service.get("id"),
-                    "serviceName": typed_service.get("name"),
-                    "treatmentMethodId": None,
-                    "treatmentMethodName": None,
-                    "date": None,
-                    "time": None,
-                }
-            )
-
-        typed_date = extract_requested_date(user_msg)
-        if typed_date:
-            state.update({"date": typed_date, "time": None})
-
-        typed_time = extract_time_from_text(user_msg)
-        if typed_time:
-            state.update({"time": typed_time})
 
         if not body.created_by_user_id:
             return ChatResponse(
@@ -2144,10 +2590,30 @@ class BookingAgent:
                 ],
             )
 
+        small_talk = small_talk_reply(user_msg, bool(body.history))
+        if small_talk is not None:
+            return small_talk
+
         # Khách hỏi về một người cụ thể: đối chiếu với hồ sơ thật trong tài khoản,
         # không để AI đoán rồi trả lịch hẹn của người khác.
         focus_patients: List[Dict[str, Any]] = []
+        person = extract_booking_person(user_msg)
+        if (
+            person
+            and not person.get("generic")
+            and body.created_by_user_id
+            and asks_profile_existence(user_msg)
+        ):
+            return profile_existence_reply(person, patients)
+
         person_ref = extract_person_reference(user_msg)
+        if person_ref is None and person and not person.get("generic"):
+            # "ông nội", "vợ", "mẹ chồng"... mà bộ tách cũ chưa nhận ra
+            person_ref = {
+                "relation": person["relation"] if person["relation"] != "OTHER" else None,
+                "relationWord": person.get("label"),
+                "name": person.get("name"),
+            }
         if (
             person_ref
             and body.created_by_user_id
@@ -2281,6 +2747,8 @@ class BookingAgent:
             + "\n\n=== DỮ LIỆU PHÒNG KHÁM ===\n"
             + format_clinic_info(clinic_info)
             + "\n"
+            + CLINIC_POLICY_BLOCK
+            + "\n"
             + profiles_block
             + user_appts_block
             + "\n"
@@ -2304,6 +2772,14 @@ class BookingAgent:
             ai_reply = (
                 "Dạ, hệ thống tư vấn đang bận, quý khách vui lòng thử lại sau ít phút"
                 f"{hotline} ạ. Quý khách vẫn có thể bấm Đặt lịch khám để đặt lịch ngay."
+            )
+
+        if not (ai_reply or "").strip():
+            # LLM trả rỗng: không để khách nhận tin nhắn trống
+            hotline = f" hoặc gọi hotline {clinic_info['phone']}" if clinic_info.get("phone") else ""
+            ai_reply = (
+                "Dạ, mình chưa trả lời được câu này. Quý khách có thể hỏi lại cụ thể hơn"
+                f"{hotline} để được hỗ trợ ạ."
             )
 
         return ChatResponse(

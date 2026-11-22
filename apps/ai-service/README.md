@@ -168,7 +168,20 @@ NestJS giữ auth, DB, nghiệp vụ. Python chỉ làm inference / sinh text.
 Trước khi gọi LLM, service tìm đoạn liên quan trong `data/knowledge.jsonl` (bảng giá, FAQ, quy trình, protocol, mẫu HSBA/chat) rồi nhét vào prompt.
 
 - Sửa/bổ sung tri thức: thêm dòng JSON vào `knowledge.jsonl` (mỗi dòng = 1 chunk).
-- Search hiện tại: token-overlap (không cần embedding API). Đổi sang embedding khi KB lớn.
+- FAQ cho bệnh nhân (quy định đặt/đổi/hủy lịch, hoàn tiền, hướng dẫn web/app, câu hỏi nha khoa thường gặp, chăm sóc sau điều trị) soạn trong `scripts/knowledge_patient_faq.py`; sửa xong chạy `python scripts/knowledge_patient_faq.py` để ghi lại `knowledge.jsonl`. Quy định trong đó phải khớp backend.
+- Search: khớp từ đơn + cặp từ ("địa chỉ", "chảy máu") có trọng số IDF, ngưỡng 0.33 (không cần embedding API). Đổi sang embedding khi KB lớn.
+
+## "Dạy" thêm cho chatbot bệnh nhân
+
+Chatbot không fine-tune model; độ thông minh đến từ dữ liệu và quy tắc:
+
+| Muốn chatbot… | Sửa ở đâu |
+|---|---|
+| Biết thêm một câu trả lời (FAQ, quy định) | Thêm mục vào `scripts/knowledge_patient_faq.py`, thêm câu hỏi mẫu vào `tests/data/rag_questions.json` |
+| Hiểu thêm một cách nói khi đặt lịch (ngày, giờ, người thân...) | `app/services/booking_agent.py`, `app/services/booking_person.py` |
+| Không đi sai luồng với một câu khách hay nhắn | Thêm câu đó vào đúng nhóm trong `tests/data/chat_scenarios.json` |
+
+Chạy `pytest tests` để kiểm tra lại toàn bộ tình huống sau mỗi lần sửa.
 
 ## NestJS proxy (bác sĩ)
 
