@@ -27,33 +27,60 @@ function getInitials(name: string) {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
-export type HeaderRecordItem = {
+export type BadgeTone = 'blue' | 'green' | 'slate' | 'rose' | 'amber';
+
+const badgeToneColors: Record<BadgeTone, { bg: string; border: string; text: string }> = {
+  blue: { bg: '#EFF6FF', border: '#BFDBFE', text: '#0863c5' },
+  green: { bg: '#ECFDF5', border: '#A7F3D0', text: '#047857' },
+  slate: { bg: '#F1F5F9', border: '#E2E8F0', text: '#475569' },
+  rose: { bg: '#FFF1F2', border: '#FECDD3', text: '#BE123C' },
+  amber: { bg: '#FFFBEB', border: '#FDE68A', text: '#B45309' },
+};
+
+/** Một lần điều trị (phác đồ hoặc lần khám lẻ) trong một dịch vụ. */
+export type HeaderEpisode = {
   id: string;
+  isPlan: boolean;
   title: string;
-  date: string;
-  doctor: string;
-  kind: string;
-  completedSteps: number;
-  stepCount: number;
   category: string;
+  /** Ngày ngắn dd/mm/yyyy dùng trong danh sách. */
+  date: string;
+  /** Ngày hiển thị ở thẻ thông tin bệnh nhân. */
+  recordDate: string;
+  doctor: string;
+  statusLabel: string;
+  statusTone: BadgeTone;
+  /** Dòng mô tả phụ (chẩn đoán / răng). */
+  summary: string | null;
+};
+
+/** Một dịch vụ, các lần điều trị xếp mới nhất trước. */
+export type HeaderRecordGroup = {
+  key: string;
+  label: string;
+  episodes: HeaderEpisode[];
 };
 
 type RecordPatientHeaderProps = {
   profiles: PatientProfile[];
   selectedPatientId: string;
   onSelectPatient: (patientId: string) => void;
-  recordItems?: HeaderRecordItem[];
-  activeRecordId?: string;
-  onSelectRecord?: (recordId: string) => void;
+  recordGroups?: HeaderRecordGroup[];
+  activeGroupKey?: string;
+  onSelectGroup?: (groupKey: string) => void;
+  activeEpisodeId?: string;
+  onSelectEpisode?: (episodeId: string) => void;
 };
 
 export function RecordPatientHeader({
   profiles,
   selectedPatientId,
   onSelectPatient,
-  recordItems = [],
-  activeRecordId,
-  onSelectRecord,
+  recordGroups = [],
+  activeGroupKey,
+  onSelectGroup,
+  activeEpisodeId,
+  onSelectEpisode,
 }: RecordPatientHeaderProps) {
   const [modalVisible, setModalVisible] = useState(false);
   const [recordModalVisible, setRecordModalVisible] = useState(false);
@@ -67,8 +94,12 @@ export function RecordPatientHeader({
     ? relationshipLabels[activeProfile.relationship] ?? 'Người thân'
     : '';
 
-  const activeRecord =
-    recordItems.find(r => r.id === activeRecordId) ?? recordItems[0];
+  const activeGroup =
+    recordGroups.find(group => group.key === activeGroupKey) ?? recordGroups[0];
+  const activeEpisode =
+    activeGroup?.episodes.find(episode => episode.id === activeEpisodeId) ??
+    activeGroup?.episodes[0];
+  const activeIsPlan = activeGroup?.episodes[0]?.isPlan ?? false;
 
   return (
     <View style={styles.container}>
@@ -92,7 +123,7 @@ export function RecordPatientHeader({
       </Text>
 
       {/* Consolidated Top Panel for Profile Selector & Record Selector */}
-      {(profiles.length > 0 || recordItems.length > 0) && (
+      {(profiles.length > 0 || recordGroups.length > 0) && (
         <View style={styles.profilePickerSection}>
           {profiles.length > 0 && (
           <>
@@ -218,18 +249,18 @@ export function RecordPatientHeader({
           )}
 
           {/* Section 2: Medical Record Picker (Chọn hồ sơ bệnh án) */}
-          {recordItems.length > 0 && (
+          {recordGroups.length > 0 && (
             <>
               {profiles.length > 0 && <View style={styles.recordPickerDivider} />}
 
               <View style={styles.pickerHeaderRow}>
                 <FontAwesome6 color="#1996E0" iconStyle="solid" name="file-medical" size={12} />
                 <Text style={styles.pickerLabel}>
-                  HỒ SƠ BỆNH ÁN ({recordItems.length}):
+                  HỒ SƠ BỆNH ÁN ({recordGroups.length}):
                 </Text>
                 <View style={styles.recordTypePill}>
                   <Text style={styles.recordTypePillText}>
-                    {recordItems.length} dịch vụ điều trị
+                    {recordGroups.length} dịch vụ điều trị
                   </Text>
                 </View>
               </View>
@@ -243,39 +274,100 @@ export function RecordPatientHeader({
                   <View
                     style={[
                       styles.dropdownAvatar,
-                      {
-                        backgroundColor:
-                          activeRecord?.kind === 'Phác đồ' ? '#EFF6FF' : '#F0FDF4',
-                      },
+                      { backgroundColor: activeIsPlan ? '#EFF6FF' : '#F0FDF4' },
                     ]}
                   >
                     <FontAwesome6
-                      color={
-                        activeRecord?.kind === 'Phác đồ' ? '#0863c5' : '#16A34A'
-                      }
+                      color={activeIsPlan ? '#0863c5' : '#16A34A'}
                       iconStyle="solid"
-                      name={
-                        activeRecord?.kind === 'Phác đồ' ? 'list-check' : 'file-waveform'
-                      }
+                      name={activeIsPlan ? 'list-check' : 'file-waveform'}
                       size={12}
                     />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text numberOfLines={1} style={styles.dropdownValue}>
-                      {activeRecord?.title ?? 'Chọn hồ sơ bệnh án'}
+                      {activeGroup?.label ?? 'Chọn hồ sơ bệnh án'}
                     </Text>
                     <Text numberOfLines={1} style={styles.dropdownSubtext}>
-                      {activeRecord?.category} • {activeRecord?.date}
+                      {activeEpisode?.category}
+                      {activeGroup && activeGroup.episodes.length > 1
+                        ? ` • ${activeGroup.episodes.length} lần điều trị`
+                        : ` • ${activeEpisode?.date ?? ''}`}
                     </Text>
                   </View>
                 </View>
                 <FontAwesome6 color="#64748B" iconStyle="solid" name="chevron-down" size={12} />
               </TouchableOpacity>
+
+              {/* Lần điều trị: chỉ hiện khi dịch vụ có từ 2 lần trở lên */}
+              {activeGroup && activeGroup.episodes.length > 1 && (
+                <View style={styles.episodeSection}>
+                  <View style={styles.pickerHeaderRow}>
+                    <FontAwesome6 color="#1996E0" iconStyle="solid" name="calendar-days" size={12} />
+                    <Text style={styles.pickerLabel}>
+                      LẦN ĐIỀU TRỊ ({activeGroup.episodes.length}):
+                    </Text>
+                  </View>
+                  <View style={styles.episodeList}>
+                    {activeGroup.episodes.map((episode, index) => {
+                      const isSelected = episode.id === activeEpisode?.id;
+                      const tone = badgeToneColors[episode.statusTone];
+                      return (
+                        <TouchableOpacity
+                          key={episode.id}
+                          accessibilityRole="radio"
+                          accessibilityState={{ checked: isSelected }}
+                          activeOpacity={0.75}
+                          onPress={() => onSelectEpisode?.(episode.id)}
+                          style={[
+                            styles.episodeCard,
+                            isSelected && styles.episodeCardSelected,
+                          ]}
+                        >
+                          <View style={styles.episodeTopRow}>
+                            <Text
+                              style={[
+                                styles.episodeDate,
+                                isSelected && styles.episodeDateSelected,
+                              ]}
+                            >
+                              {episode.date}
+                            </Text>
+                            <View style={styles.episodeBadges}>
+                              {index === 0 && (
+                                <Text style={styles.episodeLatest}>Mới nhất</Text>
+                              )}
+                              <View
+                                style={[
+                                  styles.statusBadge,
+                                  { backgroundColor: tone.bg, borderColor: tone.border },
+                                ]}
+                              >
+                                <Text style={[styles.statusBadgeText, { color: tone.text }]}>
+                                  {episode.statusLabel}
+                                </Text>
+                              </View>
+                            </View>
+                          </View>
+                          {episode.summary ? (
+                            <Text numberOfLines={2} style={styles.episodeSummary}>
+                              {episode.summary}
+                            </Text>
+                          ) : null}
+                          <Text numberOfLines={1} style={styles.episodeDoctor}>
+                            {episode.doctor}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+              )}
             </>
           )}
 
           {/* Modal to pick medical record */}
-          {recordItems.length > 0 && (
+          {recordGroups.length > 0 && (
             <Modal
               animationType="fade"
               hardwareAccelerated
@@ -306,16 +398,18 @@ export function RecordPatientHeader({
 
                   <ScrollView style={{ maxHeight: 360 }} showsVerticalScrollIndicator={false}>
                     <View style={styles.modalList}>
-                      {recordItems.map((item, index) => {
-                        const isSelected = item.id === (activeRecordId || recordItems[0]?.id);
-                        const isPlan = item.kind === 'Phác đồ';
+                      {recordGroups.map(group => {
+                        const isSelected = group.key === activeGroup?.key;
+                        const latest = group.episodes[0];
+                        const isPlan = latest?.isPlan ?? false;
+                        const count = group.episodes.length;
 
                         return (
                           <TouchableOpacity
-                            key={item.id}
+                            key={group.key}
                             activeOpacity={0.75}
                             onPress={() => {
-                              onSelectRecord?.(item.id);
+                              onSelectGroup?.(group.key);
                               setRecordModalVisible(false);
                             }}
                             style={[
@@ -348,7 +442,7 @@ export function RecordPatientHeader({
                                       isSelected && styles.optionNameSelected,
                                     ]}
                                   >
-                                    Hồ sơ #{index + 1}: {item.title}
+                                    {group.label}
                                   </Text>
                                   <View
                                     style={[
@@ -362,12 +456,12 @@ export function RecordPatientHeader({
                                         { color: isPlan ? '#0863c5' : '#16A34A' },
                                       ]}
                                     >
-                                      {item.kind}
+                                      {count > 1 ? `${count} lần` : isPlan ? 'Phác đồ' : 'Khám lẻ'}
                                     </Text>
                                   </View>
                                 </View>
-                                <Text style={styles.optionRel}>
-                                  {item.category} • BS. {item.doctor} • {item.date}
+                                <Text numberOfLines={1} style={styles.optionRel}>
+                                  {count > 1 ? 'Gần nhất' : latest?.category} • {latest?.date} • {latest?.doctor}
                                 </Text>
                               </View>
                             </View>
@@ -633,5 +727,70 @@ const styles = StyleSheet.create({
   miniBadgeText: {
     fontSize: 9,
     fontWeight: '700',
+  },
+  episodeSection: {
+    marginTop: 14,
+  },
+  episodeList: {
+    gap: 8,
+  },
+  episodeCard: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#E2E8F0',
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  episodeCardSelected: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#0863c5',
+  },
+  episodeTopRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  episodeDate: {
+    color: '#0F172A',
+    fontSize: 14,
+    fontWeight: '900',
+  },
+  episodeDateSelected: {
+    color: '#07366f',
+  },
+  episodeBadges: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    flexShrink: 0,
+    gap: 6,
+  },
+  episodeLatest: {
+    color: '#94A3B8',
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  statusBadge: {
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  statusBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  episodeSummary: {
+    color: '#475569',
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 4,
+  },
+  episodeDoctor: {
+    color: '#94A3B8',
+    fontSize: 11,
+    fontWeight: '500',
+    marginTop: 4,
   },
 });

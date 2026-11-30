@@ -23,12 +23,40 @@ import { CACHE_TIMES, queryKeys } from '~src/config/queryClient';
 import type { RootState } from '~src/reducers/store';
 import { MedicalVisitCard } from '../components/MedicalVisitCard';
 import { PatientAdminCard } from '../components/PatientAdminCard';
-import { RecordPatientHeader } from '../components/RecordPatientHeader';
+import {
+  RecordPatientHeader,
+  type BadgeTone,
+  type HeaderEpisode,
+  type HeaderRecordGroup,
+} from '../components/RecordPatientHeader';
 import { RecordSectionTabs } from '../components/RecordSectionTabs';
 import { StepInvoiceModal } from '../components/StepInvoiceModal';
 import { usePatientRecordsData } from '../hooks/usePatientRecordsData';
 import { cleanRecordTitle, detectTreatmentCategory, formatShortDate } from '../api';
-import type { TimelineStepView } from '../types';
+import type { TimelineStepView, TreatmentPlanRecord } from '../types';
+import { buildRecordGroups } from '../utils/recordGroups';
+
+const planStatusBadges: Record<string, { label: string; tone: BadgeTone }> = {
+  PLANNED: { label: 'Đã lên kế hoạch', tone: 'slate' },
+  IN_PROGRESS: { label: 'Đang điều trị', tone: 'blue' },
+  COMPLETED: { label: 'Hoàn thành', tone: 'green' },
+  CANCELLED: { label: 'Đã hủy', tone: 'rose' },
+};
+
+/** Ngày đại diện cho phác đồ: ngày bắt đầu, nếu chưa có thì ngày sớm nhất của các bước. */
+function getPlanSortDate(plan: TreatmentPlanRecord | undefined) {
+  if (!plan) return null;
+  if (plan.startDate) return plan.startDate;
+  const stepDates = plan.steps
+    .flatMap(step => [
+      step.completedAt,
+      step.expectedDate,
+      ...(step.appointments ?? []).map(appointment => appointment.scheduledAt),
+    ])
+    .filter((value): value is string => Boolean(value))
+    .sort();
+  return stepDates[0] ?? null;
+}
 
 export function PatientRecordsScreen() {
   const navigation = useNavigation<any>();
@@ -51,94 +79,106 @@ export function PatientRecordsScreen() {
     refetch,
   } = usePatientRecordsData();
 
-  const [selectedRecordId, setSelectedRecordId] = useState('');
+  const [selectedGroupKey, setSelectedGroupKey] = useState('');
+  const [selectedEpisodeId, setSelectedEpisodeId] = useState('');
   // useMemo để mảng rỗng mặc định giữ nguyên tham chiếu giữa các lần render
   const visits = useMemo(
     () => recordsData?.medicalRecords ?? [],
     [recordsData?.medicalRecords],
   );
-  const recordItems = useMemo(() => {
-    const list: Array<{
-      id: string;
-      title: string;
-      date: string;
-      doctor: string;
-      kind: string;
-      completedSteps: number;
-      stepCount: number;
-      category: string;
-    }> = [];
+  const rawPlans = recordsData?.treatmentPlans;
 
-    const coveredServices = new Set<string>();
-    const coveredRecordIds = new Set<string>();
+  // Gom hồ sơ theo dịch vụ: mỗi dịch vụ 1 mục, bên trong là các lần điều trị (phác đồ / lần khám lẻ)
+  const recordGroups: HeaderRecordGroup[] = useMemo(() => {
+    const planById = new Map((rawPlans ?? []).map(plan => [plan.id, plan]));
 
-    treatments.forEach(t => {
-      const displayTitle = cleanRecordTitle(t.title, t.category);
-      const displayCategory = t.category || detectTreatmentCategory(t.title);
-      if (displayCategory) coveredServices.add(displayCategory.toLowerCase().trim());
-      if (t.category) coveredServices.add(t.category.toLowerCase().trim());
-
-      t.treatmentPlan.forEach(step => {
-        if ((step as any).medicalRecordId) {
-          coveredRecordIds.add((step as any).medicalRecordId);
-        }
-      });
-
-      list.push({
+    const planInputs = treatments.map(t => {
+      const raw = planById.get(t.id);
+      const title = cleanRecordTitle(t.title, t.category);
+      const badge = (raw && planStatusBadges[raw.status]) || { label: 'Phác đồ', tone: 'blue' as const };
+      const sortDate = getPlanSortDate(raw);
+      const episode: HeaderEpisode = {
         id: `plan:${t.id}`,
-        title: displayTitle,
-        date: t.date,
+        isPlan: true,
+        title,
+        category: t.category || detectTreatmentCategory(t.title),
+        date: sortDate ? formatShortDate(sortDate) : 'Chưa có ngày',
+        recordDate: t.date,
         doctor: t.doctor,
-        kind: 'Phác đồ',
-        completedSteps: t.completedStepsCount,
-        stepCount: t.totalStepsCount,
-        category: displayCategory,
-      });
+        statusLabel: badge.label,
+        statusTone: badge.tone,
+        summary: t.tooth && t.tooth !== 'Theo chỉ định' ? `Răng ${t.tooth}` : null,
+      };
+      return {
+        id: episode.id,
+        label: title,
+        sortDate,
+        serviceAliases: [
+          ...(raw?.steps ?? []).flatMap(step => (step.appointments ?? []).map(appointment => appointment.service)),
+          ...(Array.isArray(raw?.items)
+            ? raw.items.map(entry => (entry?.service ? String(entry.service) : ''))
+            : []),
+        ].filter(Boolean),
+        linkedRecordIds: (raw?.steps ?? []).flatMap(step =>
+          (step.medicalRecords ?? []).map(record => record.id),
+        ),
+        payload: episode,
+      };
     });
 
-    recordsData?.treatmentPlans?.forEach(p => {
-      p.steps?.forEach(s => {
-        s.medicalRecords?.forEach(mr => coveredRecordIds.add(mr.id));
-        s.appointments?.forEach(app => {
-          if (app.service) coveredServices.add(app.service.toLowerCase().trim());
-        });
-      });
-      if (Array.isArray(p.items)) {
-        p.items.forEach((item: any) => {
-          if (item?.service) coveredServices.add(String(item.service).toLowerCase().trim());
-        });
-      }
-    });
-
-    visits.forEach(visit => {
-      if (coveredRecordIds.has(visit.id)) return;
-      if (visit.treatmentPlanStepId) return;
-
-      const vService = (visit.service || '').toLowerCase().trim();
-      if (vService && coveredServices.has(vService)) return;
-
-      const displayTitle = cleanRecordTitle(visit.diagnosis || visit.service, visit.service);
-      const displayCategory = visit.service || detectTreatmentCategory(visit.diagnosis || '');
-
-      list.push({
+    const visitInputs = visits.map(visit => {
+      const title = cleanRecordTitle(visit.diagnosis || visit.service, visit.service);
+      const episode: HeaderEpisode = {
         id: `visit:${visit.id}`,
-        title: displayTitle,
+        isPlan: false,
+        title,
+        category: visit.service || detectTreatmentCategory(visit.diagnosis || ''),
         date: formatShortDate(visit.createdAt),
+        recordDate: formatShortDate(visit.createdAt),
         doctor: visit.doctor || 'Bác sĩ chuyên khoa',
-        kind: 'Khám dịch vụ',
-        completedSteps: 1,
-        stepCount: 1,
-        category: displayCategory,
-      });
+        statusLabel: 'Khám lẻ',
+        statusTone: 'amber',
+        summary: visit.diagnosis?.trim() || visit.chiefComplaint?.trim() || null,
+      };
+      return {
+        id: episode.id,
+        recordId: visit.id,
+        service: visit.service,
+        label: title,
+        sortDate: visit.createdAt,
+        linkedToPlanStep: Boolean(visit.treatmentPlanStepId),
+        payload: episode,
+      };
     });
 
-    return list;
-  }, [treatments, visits, recordsData]);
-  const activeRecordId = recordItems.some(item => item.id === selectedRecordId)
-    ? selectedRecordId : recordItems[0]?.id;
-  const activeRecord = recordItems.find(item => item.id === activeRecordId);
+    return buildRecordGroups(planInputs, visitInputs).map(group => ({
+      key: group.key,
+      label: group.label,
+      episodes: group.episodes.map(episode => episode.payload),
+    }));
+  }, [treatments, visits, rawPlans]);
+
+  const activeGroup =
+    recordGroups.find(group => group.key === selectedGroupKey) ?? recordGroups[0];
+  const activeRecord =
+    activeGroup?.episodes.find(episode => episode.id === selectedEpisodeId) ??
+    activeGroup?.episodes[0];
+  const activeRecordId = activeRecord?.id;
   const selectedTreatment = treatments.find(treatment => `plan:${treatment.id}` === activeRecordId);
   const selectedVisit = visits.find(visit => `visit:${visit.id}` === activeRecordId);
+
+  const handleSelectPatient = useCallback(
+    (patientId: string) => {
+      setActivePatientId(patientId);
+      setSelectedGroupKey('');
+      setSelectedEpisodeId('');
+    },
+    [setActivePatientId],
+  );
+  const handleSelectGroup = useCallback((groupKey: string) => {
+    setSelectedGroupKey(groupKey);
+    setSelectedEpisodeId('');
+  }, []);
 
   const clinicQuery = useQuery({
     queryKey: queryKeys.clinicConfig,
@@ -207,27 +247,29 @@ export function PatientRecordsScreen() {
             <RecordPatientHeader
               profiles={profiles}
               selectedPatientId={activePatientId}
-              onSelectPatient={setActivePatientId}
-              recordItems={recordItems}
-              activeRecordId={activeRecordId}
-              onSelectRecord={setSelectedRecordId}
+              onSelectPatient={handleSelectPatient}
+              recordGroups={recordGroups}
+              activeGroupKey={activeGroup?.key}
+              onSelectGroup={handleSelectGroup}
+              activeEpisodeId={activeRecordId}
+              onSelectEpisode={setSelectedEpisodeId}
             />
 
-            {recordsLoading && recordItems.length === 0 ? (
+            {recordsLoading && recordGroups.length === 0 ? (
               <View style={styles.loadingContainer}>
                 <ActivityIndicator color="#0863c5" size="small" />
                 <Text style={styles.loadingText}>Đang tải hồ sơ bệnh án...</Text>
               </View>
             ) : null}
 
-            {(summaryError || plansError) && !recordsLoading && recordItems.length === 0 ? (
+            {(summaryError || plansError) && !recordsLoading && recordGroups.length === 0 ? (
               <View style={styles.emptyCard}>
                 <Text style={styles.emptyTitle}>Không tải được hồ sơ bệnh án</Text>
                 <Text style={styles.emptySub}>Kéo xuống để thử lại.</Text>
               </View>
             ) : null}
 
-            {recordsData?.patient ? <PatientAdminCard patient={recordsData.patient} recordDate={activeRecord?.date} /> : null}
+            {recordsData?.patient ? <PatientAdminCard patient={recordsData.patient} recordDate={activeRecord?.recordDate} /> : null}
 
             {/* 3. Detailed Treatment Card */}
             {selectedVisit ? <MedicalVisitCard record={selectedVisit} /> : selectedTreatment && recordsData ? (
