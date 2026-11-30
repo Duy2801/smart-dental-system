@@ -174,5 +174,13 @@
   [
     "Có đặt lịch cho 3 tháng sau được không",
     "policy-booking-window"
+  ],
+  [
+    "nếu 2 người cùng đặt một bác sĩ cùng giờ thì sao",
+    "policy-slot-conflict"
+  ],
+  [
+    "đặt trùng giờ với người khác có bị gì không",
+    "policy-slot-conflict"
   ]
 ]

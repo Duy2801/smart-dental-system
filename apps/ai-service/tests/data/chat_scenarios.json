@@ -27,7 +27,9 @@
     "đặt lịch 3 ngày nữa",
     "đặt lịch sớm nhất có thể",
     "đặt lịch chiều mai cho tôi",
-    "đổi sang cạo vôi răng"
+    "đổi sang cạo vôi răng",
+    "nếu được thì đặt lịch cho tôi ngày mai",
+    "đặt lịch ngày mai được không"
   ],
   "llm": [
     "Giá niềng răng bao nhiêu?",
@@ -74,7 +76,12 @@
     "Đi khám lần đầu cần mang gì?",
     "Bé nhà tôi tên Bi bị sâu răng nên làm gì?",
     "Lịch của tôi đang chờ xác nhận là sao?",
-    "Sao tôi không đặt được lịch nữa?"
+    "Sao tôi không đặt được lịch nữa?",
+    "trong lúc tôi đặt lịch dịch vụ trùng với ng khác cùng dịch vụ cùng khác sĩ cùng giờ thì tôi cói bị gì không",
+    "Nếu tôi đặt lịch rồi mà không đến thì có bị gì không?",
+    "lỡ bác sĩ nghỉ thì lịch hẹn của tôi xử lý thế nào",
+    "Đặt lịch online có mất phí không?",
+    "nếu 2 người cùng đặt một giờ thì sao"
   ],
   "offtopic": [
     "Viết code python tính giai thừa giúp tôi",

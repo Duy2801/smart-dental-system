@@ -12,11 +12,8 @@ import { RecordMedicalVisitCard } from "./RecordMedicalVisitCard";
 import { RecordPatientHeader } from "./RecordPatientHeader";
 import { DashboardIcon } from "../../common/DashboardIcon";
 import type { PatientProfile } from "../../appointment/api";
-import type {
-  PatientRecordsResponse,
-  TreatmentPlanRecord,
-  TreatmentPlanStepRecord,
-} from "../api";
+import type { PatientRecordsResponse, TreatmentPlanRecord } from "../api";
+import { buildRecordGroups, type RecordGroup } from "../utils/recordGroups";
 
 type RecordHistorySectionProps = {
   treatments: TreatmentRecordView[];
@@ -39,6 +36,15 @@ const relationshipLabels: Record<string, string> = {
   OTHER: "Người thân",
 };
 
+const planStatusLabels: Record<string, string> = {
+  PLANNED: "Đã lên kế hoạch",
+  IN_PROGRESS: "Đang điều trị",
+  COMPLETED: "Hoàn thành",
+  CANCELLED: "Đã hủy",
+};
+
+type MedicalVisitRecord = PatientRecordsResponse["medicalRecords"][number];
+
 type UnifiedRecordItem =
   | {
       type: "plan";
@@ -48,20 +54,39 @@ type UnifiedRecordItem =
       date: string;
       doctor: string;
       category: string;
-      stepCount: number;
-      completedSteps: number;
+      statusLabel: string;
     }
   | {
       type: "visit";
       id: string;
-      record: PatientRecordsResponse["medicalRecords"][number];
+      record: MedicalVisitRecord;
       title: string;
       date: string;
       doctor: string;
       category: string;
-      stepCount: number;
-      completedSteps: number;
+      statusLabel: string;
     };
+
+type RecordGroupView = RecordGroup<UnifiedRecordItem, UnifiedRecordItem>;
+
+/** Ngày đại diện cho phác đồ: ngày bắt đầu, nếu chưa có thì ngày sớm nhất của các bước. */
+function getPlanSortDate(plan: TreatmentPlanRecord | undefined) {
+  if (!plan) return null;
+  if (plan.startDate) return plan.startDate;
+  const stepDates = plan.steps
+    .flatMap((step) => [
+      step.completedAt,
+      step.expectedDate,
+      ...step.appointments.map((appointment) => appointment.scheduledAt),
+    ])
+    .filter((value): value is string => Boolean(value))
+    .sort();
+  return stepDates[0] ?? null;
+}
+
+function episodeOf(group: RecordGroupView, episodeId: string) {
+  return group.episodes.find((episode) => episode.id === episodeId)?.payload;
+}
 
 export function RecordHistorySection({
   treatments,
@@ -75,92 +100,84 @@ export function RecordHistorySection({
   summaryError = false,
   plansError = false,
 }: RecordHistorySectionProps) {
-  const [selectedRecordId, setSelectedRecordId] = useState("");
-  const medicalRecords = recordsData?.medicalRecords ?? [];
+  const [selectedGroupKey, setSelectedGroupKey] = useState("");
+  const [selectedEpisodeId, setSelectedEpisodeId] = useState("");
+  const medicalRecords = recordsData?.medicalRecords;
+  const rawPlans = recordsData?.treatmentPlans;
 
-  // Unified list of records: each dental service has 1 primary comprehensive record
-  const recordsList: UnifiedRecordItem[] = useMemo(() => {
-    const list: UnifiedRecordItem[] = [];
+  // Gom hồ sơ theo dịch vụ: mỗi dịch vụ 1 mục, bên trong là các lần điều trị (phác đồ / lần khám lẻ)
+  const recordGroups: RecordGroupView[] = useMemo(() => {
+    const planById = new Map((rawPlans ?? []).map((plan) => [plan.id, plan]));
 
-    // 1. Treatment Plans (Phác đồ điều trị dịch vụ)
-    treatments.forEach((t) => {
-      const stepCount = t.treatmentPlan.filter((s) => s.status !== "summary").length;
-      const completedSteps = t.treatmentPlan.filter((s) => s.status === "completed").length;
-      const displayTitle = cleanRecordTitle(t.title, t.category);
-      const displayCategory = t.category || detectTreatmentCategory(t.title);
-
-      list.push({
+    const planInputs = treatments.map((t) => {
+      const raw = planById.get(t.id);
+      const title = cleanRecordTitle(t.title, t.category);
+      const item: UnifiedRecordItem = {
         type: "plan",
         id: `plan:${t.id}`,
         treatment: t,
-        title: displayTitle,
+        title,
         date: t.date,
         doctor: t.doctor,
-        category: displayCategory,
-        stepCount,
-        completedSteps,
-      });
+        category: t.category || detectTreatmentCategory(t.title),
+        statusLabel: (raw && planStatusLabels[raw.status]) || (t.active ? "Đang điều trị" : "Phác đồ"),
+      };
+      const serviceAliases = [
+        ...(raw?.steps ?? []).flatMap((step) => step.appointments.map((appointment) => appointment.service)),
+        ...(Array.isArray(raw?.items)
+          ? raw.items.map((entry) => (entry?.service ? String(entry.service) : ""))
+          : []),
+      ].filter(Boolean);
+      const linkedRecordIds = [
+        ...(raw?.steps ?? []).flatMap((step) => step.medicalRecords.map((record) => record.id)),
+        ...t.treatmentPlan.map((step) => step.medicalRecordId).filter((id): id is string => Boolean(id)),
+      ];
+      return {
+        id: item.id,
+        label: title,
+        sortDate: getPlanSortDate(raw),
+        serviceAliases,
+        linkedRecordIds,
+        payload: item,
+      };
     });
 
-    // Track services and IDs already covered by treatment plans
-    const coveredServices = new Set<string>();
-    const coveredRecordIds = new Set<string>();
-
-    treatments.forEach((t) => {
-      if (t.category) coveredServices.add(t.category.toLowerCase().trim());
-      t.treatmentPlan.forEach((step) => {
-        if (step.medicalRecordId) coveredRecordIds.add(step.medicalRecordId);
-      });
-    });
-
-    recordsData?.treatmentPlans?.forEach((p: TreatmentPlanRecord) => {
-      p.steps?.forEach((s: TreatmentPlanStepRecord) => {
-        s.medicalRecords?.forEach((mr) => coveredRecordIds.add(mr.id));
-        s.appointments?.forEach((app) => {
-          if (app.service) coveredServices.add(app.service.toLowerCase().trim());
-        });
-      });
-      if (Array.isArray(p.items)) {
-        p.items.forEach((item: { service?: unknown } | null) => {
-          if (item?.service) coveredServices.add(String(item.service).toLowerCase().trim());
-        });
-      }
-    });
-
-    // 2. Only add clinical visits for OTHER services that are NOT part of an existing treatment plan
-    medicalRecords.forEach((r: PatientRecordsResponse["medicalRecords"][number]) => {
-      if (coveredRecordIds.has(r.id)) return;
-      if (r.treatmentPlanStepId) return;
-
-      const rService = (r.service || "").toLowerCase().trim();
-      if (rService && coveredServices.has(rService)) return;
-
-      const displayTitle = cleanRecordTitle(r.diagnosis || r.service, r.service);
-      const displayCategory = r.service || detectTreatmentCategory(r.diagnosis || "");
-
-      list.push({
+    const visitInputs = (medicalRecords ?? []).map((r) => {
+      const title = cleanRecordTitle(r.diagnosis || r.service, r.service);
+      const item: UnifiedRecordItem = {
         type: "visit",
         id: `visit:${r.id}`,
         record: r,
-        title: displayTitle,
+        title,
         date: formatShortDate(r.createdAt),
         doctor: r.doctor || "Bác sĩ phụ trách",
-        category: displayCategory,
-        stepCount: 1,
-        completedSteps: 1,
-      });
+        category: r.service || detectTreatmentCategory(r.diagnosis || ""),
+        statusLabel: r.diagnosis?.trim() ? title : "Khám lẻ",
+      };
+      return {
+        id: item.id,
+        recordId: r.id,
+        service: r.service,
+        label: title,
+        sortDate: r.createdAt,
+        linkedToPlanStep: Boolean(r.treatmentPlanStepId),
+        payload: item,
+      };
     });
 
-    return list;
-  }, [treatments, medicalRecords, recordsData]);
+    return buildRecordGroups(planInputs, visitInputs);
+  }, [treatments, medicalRecords, rawPlans]);
 
-  const activeRecord = useMemo(() => {
-    if (selectedRecordId) {
-      const found = recordsList.find((item) => item.id === selectedRecordId);
-      if (found) return found;
-    }
-    return recordsList[0] ?? null;
-  }, [recordsList, selectedRecordId]);
+  const activeGroup =
+    recordGroups.find((group) => group.key === selectedGroupKey) ?? recordGroups[0] ?? null;
+  const activeRecord = activeGroup
+    ? (episodeOf(activeGroup, selectedEpisodeId) ?? activeGroup.episodes[0]?.payload ?? null)
+    : null;
+
+  const formatEpisodeOption = (item: UnifiedRecordItem, sortDate: string | null) =>
+    [sortDate ? formatShortDate(sortDate) : "Chưa có ngày", item.statusLabel, item.doctor]
+      .filter(Boolean)
+      .join(" · ");
 
   return (
     <div className="space-y-8 animate-in fade-in duration-300">
@@ -217,16 +234,16 @@ export function RecordHistorySection({
               <div className="flex items-center justify-between px-0.5">
                 <label htmlFor="record-medical-plan" className="text-xs font-black uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
                   <DashboardIcon name="document" className="h-3.5 w-3.5 text-[#0058bc]" />
-                  Hồ Sơ Bệnh Án ({recordsList.length}):
+                  Hồ Sơ Bệnh Án ({recordGroups.length}):
                 </label>
-                {recordsList.length > 0 && (
+                {recordGroups.length > 0 && (
                   <span className="text-[10px] font-bold text-[#0058bc] bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-200/60">
-                    {recordsList.length > 1 ? `${recordsList.length} dịch vụ điều trị` : "1 dịch vụ điều trị"}
+                    {recordGroups.length} dịch vụ điều trị
                   </span>
                 )}
               </div>
 
-              {(plansLoading || profilesLoading || summaryLoading) && !recordsList.length ? (
+              {(plansLoading || profilesLoading || summaryLoading) && !recordGroups.length ? (
                 <div className="rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-500 animate-pulse">
                   Đang tải hồ sơ bệnh án...
                 </div>
@@ -234,25 +251,60 @@ export function RecordHistorySection({
                 <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
                   Không tải được hồ sơ bệnh án. Vui lòng thử lại sau.
                 </p>
-              ) : recordsList.length ? (
-                <div className="relative">
-                  <select
-                    id="record-medical-plan"
-                    value={activeRecord?.id ?? ""}
-                    onChange={(event) => setSelectedRecordId(event.target.value)}
-                    className="w-full appearance-none rounded-xl border border-slate-200/90 bg-white pl-3.5 pr-10 py-2.5 text-sm font-semibold text-slate-800 shadow-xs outline-none transition hover:border-blue-300 focus:border-[#0058bc] focus:ring-2 focus:ring-blue-100 cursor-pointer"
-                  >
-                    {recordsList.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.title}
-                      </option>
-                    ))}
-                  </select>
-                  <div className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400">
-                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-                    </svg>
+              ) : recordGroups.length ? (
+                <div className="space-y-4">
+                  <div className="relative">
+                    <select
+                      id="record-medical-plan"
+                      value={activeGroup?.key ?? ""}
+                      onChange={(event) => {
+                        setSelectedGroupKey(event.target.value);
+                        setSelectedEpisodeId("");
+                      }}
+                      className="w-full appearance-none rounded-xl border border-slate-200/90 bg-white pl-3.5 pr-10 py-2.5 text-sm font-semibold text-slate-800 shadow-xs outline-none transition hover:border-blue-300 focus:border-[#0058bc] focus:ring-2 focus:ring-blue-100 cursor-pointer"
+                    >
+                      {recordGroups.map((group) => (
+                        <option key={group.key} value={group.key}>
+                          {group.label}
+                          {group.episodes.length > 1 ? ` (${group.episodes.length} lần)` : ""}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400">
+                      <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2">
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                      </svg>
+                    </div>
                   </div>
+
+                  {activeGroup && activeGroup.episodes.length > 1 && (
+                    <div className="space-y-2.5">
+                      <label htmlFor="record-episode" className="text-xs font-black uppercase tracking-wider text-slate-500 flex items-center gap-1.5 px-0.5">
+                        <DashboardIcon name="calendar" className="h-3.5 w-3.5 text-[#0058bc]" />
+                        Lần Điều Trị ({activeGroup.episodes.length}):
+                      </label>
+                      <div className="relative">
+                        <select
+                          id="record-episode"
+                          value={activeRecord?.id ?? ""}
+                          onChange={(event) => setSelectedEpisodeId(event.target.value)}
+                          className="w-full appearance-none rounded-xl border border-slate-200/90 bg-white pl-3.5 pr-10 py-2.5 text-sm font-semibold text-slate-800 shadow-xs outline-none transition hover:border-blue-300 focus:border-[#0058bc] focus:ring-2 focus:ring-blue-100 cursor-pointer"
+                        >
+                          {activeGroup.episodes.map((episode, index) => (
+                            <option key={episode.id} value={episode.id}>
+                              {formatEpisodeOption(episode.payload, episode.sortDate)}
+                              {index === 0 ? " (mới nhất)" : ""}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400">
+                          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2">
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                          </svg>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center space-y-2">

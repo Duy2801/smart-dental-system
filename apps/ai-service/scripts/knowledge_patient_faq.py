@@ -28,6 +28,12 @@ ENTRIES = [
         "text": "Đặt lịch trước: phòng khám nhận đặt lịch online trong khoảng từ hôm nay đến 14 ngày tới (lịch chọn ngày hiển thị 15 ngày). Lịch xa hơn, ví dụ 1–4 tháng sau, chưa đặt online được; khách có thể đặt lại khi gần đến ngày hoặc gọi hotline để lễ tân hỗ trợ. Lịch tái khám do bác sĩ hẹn sẽ được lễ tân sắp xếp.",
     },
     {
+        "id": "policy-slot-conflict",
+        "source": "chinh-sach",
+        "tags": ["trùng giờ", "trùng lịch", "người khác đặt", "cùng giờ", "cùng bác sĩ", "đặt trùng", "bị gì không"],
+        "text": "Trùng giờ với người khác: khi hai người cùng đặt một bác sĩ ở cùng khung giờ, hệ thống khóa lịch bác sĩ lúc tạo lịch nên chỉ giữ một lịch — ai xác nhận trước thì được. Người sau nhận thông báo khung giờ đã có người đặt và chọn giờ hoặc bác sĩ khác; không có lịch trùng, không mất tiền vì chi phí thanh toán tại quầy sau khi khám. Cùng dịch vụ nhưng khác bác sĩ hoặc khác giờ vẫn đặt bình thường. Danh sách giờ trống có thể chậm vài chục giây nên đôi khi khung vừa thấy đã có người đặt.",
+    },
+    {
         "id": "policy-booking-status",
         "source": "chinh-sach",
         "tags": ["đang chờ xác nhận", "xác nhận lịch", "trạng thái", "đã đặt chưa", "email xác nhận", "khi nào được xác nhận"],

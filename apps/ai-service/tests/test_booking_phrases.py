@@ -311,3 +311,58 @@ async def test_switch_service_mid_flow():
     state = res.metadata["bookingState"]
     assert state["serviceId"] == "s-cao"
     assert state.get("doctorId") is None
+
+
+# --- Câu hỏi VỀ đặt lịch không bị hiểu thành yêu cầu đặt lịch; giờ bị người khác đặt mất ---
+
+from app.services.booking_agent import is_booking_question  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("trong lúc tôi đặt lịch trùng giờ với người khác thì tôi có bị gì không", True),
+        ("nếu tôi không đến thì sao", True),
+        ("đặt lịch có mất phí không", True),
+        ("đặt lịch ngày mai được không", False),
+        ("nếu được thì đặt lịch cho tôi ngày mai", False),
+        ("đặt lịch cạo vôi", False),
+    ],
+)
+def test_booking_question_detection(text, expected):
+    assert is_booking_question(text) is expected
+
+
+@pytest.mark.asyncio
+async def test_question_mid_booking_is_answered_and_progress_kept():
+    res, mock_book, mock_llm = await _flow(
+        "trong lúc tôi đặt lịch dịch vụ trùng với ng khác cùng dịch vụ cùng bác sĩ cùng giờ thì tôi có bị gì không",
+        AT_DATE_STEP,
+    )
+    mock_book.assert_not_called()
+    assert mock_llm.called
+    system, _ = mock_llm.call_args.args
+    assert "Hai người cùng đặt một bác sĩ cùng khung giờ" in system
+    assert res.metadata["bookingState"]["serviceId"] == "s-nho"
+
+
+@pytest.mark.asyncio
+async def test_slot_taken_by_someone_else_offers_fresh_slots():
+    state = {**AT_DATE_STEP, "date": _in(2), "time": "09:00", "confirmBooking": True}
+    req = ChatRequest(message="Tôi xác nhận đặt lịch", created_by_user_id="u-1", history=[], metadata={"bookingState": state})
+    options = [
+        {"timeSlots": ["08:00", "09:00"], "doctors": [FLOW_DOCTOR]},  # lúc kiểm tra trước khi đặt
+        {"timeSlots": ["08:00", "10:00"], "doctors": [FLOW_DOCTOR]},  # sau khi người khác vừa đặt 09:00
+    ]
+    with patch("app.services.booking_agent.fetch_available_services", new_callable=AsyncMock, return_value=[FLOW_SERVICE]), \
+         patch("app.services.booking_agent.fetch_available_doctors", new_callable=AsyncMock, return_value=[FLOW_DOCTOR]), \
+         patch("app.services.booking_agent.fetch_patient_profiles", new_callable=AsyncMock, return_value=[]), \
+         patch("app.services.booking_agent.fetch_patient_busy_ranges", new_callable=AsyncMock, return_value=[]), \
+         patch("app.services.booking_agent.fetch_booking_options", new_callable=AsyncMock, side_effect=options), \
+         patch("app.services.booking_agent.execute_book_appointment", new_callable=AsyncMock,
+               return_value={"success": False, "error": "appointment.doctor_time_conflict"}):
+        res = await BookingAgent().process_chat(req)
+    assert "vừa có người khác đặt trước" in res.reply
+    assert [s.label for s in res.suggestions] == ["08:00", "10:00"]
+    assert res.metadata["bookingState"]["time"] is None
+    assert res.metadata["bookingState"]["confirmBooking"] is None

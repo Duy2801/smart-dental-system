@@ -1320,8 +1320,27 @@ def is_general_inquiry(text: str) -> bool:
     return any(k in norm for k in inquiry_keywords) or has_question_form
 
 
+_CONSEQUENCE_QUESTION = re.compile(
+    r"\b(thi sao|co sao khong|co bi gi|bi gi khong|bi sao khong|co anh huong|anh huong gi|co bi mat|co mat tien|"
+    r"co bi huy|co bi tru|xu ly the nao|xu ly sao|ra sao|chuyen gi xay ra|dieu gi xay ra|co van de gi|"
+    r"(co )?(mat|ton) (phi|tien)( khong)?|co phai (tra|dong) (tien|phi)|co thu phi)\b"
+)
+_HYPOTHETICAL_QUESTION = re.compile(r"\b(neu|lo nhu|gia su|trong luc|trong khi|truong hop|lo dau)\b")
+
+
+def is_booking_question(text: str) -> bool:
+    """Câu hỏi VỀ việc đặt lịch ("nếu trùng giờ với người khác thì có bị gì không"),
+    không phải yêu cầu đặt lịch — dù có chữ "đặt lịch" vẫn phải trả lời câu hỏi."""
+    norm = compact_text(text)
+    if _CONSEQUENCE_QUESTION.search(norm):
+        return True
+    return bool(_HYPOTHETICAL_QUESTION.search(norm)) and is_general_inquiry(text)
+
+
 def is_booking_step_answer(text: str, state: Dict[str, Any]) -> bool:
     """Keep direct answers to the active booking step inside the booking flow."""
+    if is_booking_question(text):
+        return False
     norm = normalize_text(text)
     # booking_intent đoán từ "dịch vụ + giờ/ngày" quá rộng cho câu hỏi ("cạo vôi mất bao lâu, mở cửa giờ nào?").
     if explicit_booking_request(text) or new_booking_intent(text):
@@ -1804,6 +1823,7 @@ CLINIC_POLICY_BLOCK = """Quy định đặt lịch của phòng khám (luôn đ�
 - Lịch mới đặt ở trạng thái Chờ xác nhận, phòng khám xác nhận sau. Nên đến trước 10–15 phút.
 - Đổi lịch: tối đa 1 lần, trước giờ hẹn ít nhất 6 tiếng, tại mục Đặt lịch khám → mở lịch hẹn → Đổi lịch. Hủy: gửi yêu cầu hủy trong chi tiết lịch hẹn. Trợ lý chưa tự đổi/hủy được.
 - Vắng mặt từ 3 lần: tạm không đặt online được, cần liên hệ lễ tân.
+- Hai người cùng đặt một bác sĩ cùng khung giờ: hệ thống chỉ giữ một lịch, ai xác nhận trước thì được; người sau được báo khung giờ đã có người đặt và chọn giờ/bác sĩ khác, không bị tạo lịch trùng, không mất tiền. Cùng dịch vụ nhưng khác bác sĩ hoặc khác giờ thì vẫn đặt bình thường. Một người khám cũng không thể có hai lịch trùng giờ.
 - Chi phí khám, điều trị thanh toán tại quầy sau khi bác sĩ báo giá chính thức.
 - Tư vấn video: đặt ở mục Tư vấn, thanh toán chuyển khoản QR trong 15 phút; hủy trước >24 tiếng hoàn 100%, 4–24 tiếng hoàn 50%, dưới 4 tiếng không hoàn; bác sĩ không vào phòng hoàn 100%.
 """
@@ -2010,7 +2030,7 @@ class BookingAgent:
         full_text = " ".join([m.content for m in body.history[-8:]] + [user_msg])
 
         # --- Detect multi-person booking intent and reject early ---
-        if multi_person_intent(user_msg) and not is_general_inquiry(user_msg):
+        if multi_person_intent(user_msg) and not is_general_inquiry(user_msg) and not is_booking_question(user_msg):
             return ChatResponse(
                 reply="Hi\u1ec7n t\u1ea1i h\u1ec7 th\u1ed1ng ch\u1ec9 h\u1ed7 tr\u1ee3 \u0111\u1eb7t l\u1ecbch cho t\u1eebng ng\u01b0\u1eddi m\u1ed9t. Qu\u00fd kh\u00e1ch vui l\u00f2ng ch\u1ecdn ng\u01b0\u1eddi c\u1ea7n kh\u00e1m tr\u01b0\u1edbc nh\u00e9!",
                 should_book=False,
@@ -2036,7 +2056,7 @@ class BookingAgent:
         answering_new_patient = bool(state.get("creatingNewPatient")) or form_submitted
 
         # Disambiguate General Inquiry vs Booking Intent
-        is_inquiry = is_general_inquiry(user_msg) and not is_booking_step_answer(
+        is_inquiry = (is_general_inquiry(user_msg) or is_booking_question(user_msg)) and not is_booking_step_answer(
             user_msg,
             state,
         )
@@ -2820,10 +2840,30 @@ class BookingAgent:
                 disclaimer="Vui lòng đến trước 10-15 phút để làm thủ tục tiếp đón tại quầy.",
             )
 
+        error_code = str(booking_res.get("error", "lỗi không xác định"))
+        retry_state = {**state, "time": None, "doctorId": None, "doctorName": None, "confirmBooking": None}
+        retry_slots = slots
+        if error_code in ("appointment.doctor_time_conflict", "appointment.doctor_time_conflict_video",
+                          "appointment.patient_time_conflict", "doctor.not_available_at_selected_time"):
+            # Khung giờ vừa bị người khác đặt mất: lấy lại giờ trống mới nhất, bỏ giờ đã chọn
+            fresh = await fetch_booking_options(
+                service_id=state.get("serviceId"),
+                treatment_method_id=state.get("treatmentMethodId"),
+                date=state.get("date"),
+            )
+            retry_slots = [s for s in (fresh.get("timeSlots") or []) if s != state.get("time")]
+        reply = error_reply(error_code)
+        if error_code == "appointment.doctor_time_conflict":
+            reply = (
+                f"Dạ, khung {state.get('time')} ngày {format_date_vi(state.get('date'))} vừa có người khác đặt trước "
+                "với bác sĩ này nên lịch của quý khách chưa được tạo (không bị trừ tiền hay tạo lịch trùng). "
+                "Quý khách chọn khung giờ khác bên dưới giúp mình nhé ạ."
+            )
         return ChatResponse(
-            reply=error_reply(str(booking_res.get("error", "lỗi không xác định"))),
+            reply=reply,
             should_book=True,
-            suggestions=slot_suggestions(slots, {**state, "time": None, "doctorId": None, "doctorName": None}),
+            suggestions=slot_suggestions(retry_slots, retry_state),
+            metadata=with_state(retry_state, {}),
         )
 
     async def answer_general_question(
