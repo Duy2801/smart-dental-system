@@ -58,10 +58,12 @@ const LoginForm = ({
   const navigation = useNavigation<any>();
   const dispatch = useDispatch<AppDispatch>();
   const [email, setEmail] = useState(
-    initialEmail ?? (role === 'PATIENT' ? 'patient01@smartdental.test' : ''),
+    initialEmail ??
+      (__DEV__ && role === 'PATIENT' ? 'patient01@smartdental.test' : ''),
   );
   const [password, setPassword] = useState(
-    initialPassword ?? (role === 'PATIENT' ? 'Test@123456' : ''),
+    initialPassword ??
+      (__DEV__ && role === 'PATIENT' ? 'Test@123456' : ''),
   );
   const [errors, setErrors] = useState<
     Partial<Record<'email' | 'password', string>>

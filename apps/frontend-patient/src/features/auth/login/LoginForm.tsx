@@ -8,6 +8,11 @@ import { PrimaryButton } from "../common/PrimaryButton";
 import { useClinicConfigQuery } from "@/features/dashboard/home/hooks/useHomeQueries";
 import { CaptchaWidget, type CaptchaHandle } from "./CaptchaWidget";
 
+// Tài khoản test chỉ điền sẵn khi chạy dev (next dev), bản build production để trống
+const IS_DEV = process.env.NODE_ENV === "development";
+const DEV_EMAIL = IS_DEV ? "patient01@smartdental.test" : undefined;
+const DEV_PASSWORD = IS_DEV ? "Test@123456" : undefined;
+
 type LoginFormProps = {
   passwordVisible: boolean;
   error: string | null;
@@ -63,7 +68,7 @@ export function LoginForm({
           icon="mail"
           name="email"
           type="email"
-          defaultValue="patient01@smartdental.test"
+          defaultValue={DEV_EMAIL}
           placeholder="example@gmail.com"
           autoComplete="email"
           required
@@ -73,7 +78,7 @@ export function LoginForm({
           icon="lock"
           type="password"
           name="password"
-          defaultValue="Test@123456"
+          defaultValue={DEV_PASSWORD}
           placeholder="Nhập mật khẩu của bạn"
           autoComplete="current-password"
           passwordVisible={passwordVisible}

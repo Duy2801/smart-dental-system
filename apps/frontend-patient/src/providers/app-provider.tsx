@@ -38,16 +38,21 @@ function AuthHydrator({ queryClient }: { queryClient: QueryClient }) {
     if (startedRef.current) return;
     startedRef.current = true;
 
+    const storedSession = loadPatientSession();
+
+    // Trang đăng nhập/đăng ký không cần gọi API khi chưa có phiên. Nhưng nếu đã có phiên
+    // thì vẫn nạp như bình thường: trước đây bỏ qua bước này khiến store coi như đã
+    // đăng xuất và xoá luôn phiên đã lưu khi người dùng chỉ mở lại trang /login.
     if (
-      window.location.pathname.startsWith("/auth") ||
-      window.location.pathname === "/login" ||
-      window.location.pathname === "/captcha/mobile"
+      window.location.pathname === "/captcha/mobile" ||
+      (!storedSession &&
+        (window.location.pathname.startsWith("/auth") ||
+          window.location.pathname === "/login"))
     ) {
       store.dispatch(finishHydration());
       return;
     }
 
-    const storedSession = loadPatientSession();
     if (storedSession) {
       store.dispatch(
         login({

@@ -268,7 +268,7 @@ function TodaySchedule({
 
   return (
     <AdminCard
-      title="Lịch hẹn 7 ngày qua"
+      title="Danh sách lịch hẹn 7 ngày qua"
       description={`${appointments.length} lịch hẹn · mới nhất trước`}
       icon={<Clock size={18} weight="duotone" />}
     >

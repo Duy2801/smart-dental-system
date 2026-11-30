@@ -1,75 +1,93 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useMemo, useState } from "react";
 import {
+  BankTransferModal,
   BillingSupport,
-  PaymentMethods,
   PaymentSummary,
   TransactionHistory,
+  createBankTransferPayment,
+  getMyInvoices,
+  isPayable,
+  patientInvoicesQueryKey,
 } from "@/features/dashboard/payment";
 import type {
-  PaymentMethod,
-  PaymentStatusFilter,
-  Transaction,
+  BankTransferPayment,
+  InvoiceStatusFilter,
+  PatientInvoice,
 } from "@/features/dashboard/payment";
+import { getApiErrorMessage } from "@/features/dashboard/consultation/reschedulePolicy";
 import { DashboardIcon } from "@/features/dashboard/common/DashboardIcon";
 import { LoginRequiredPanel } from "@/features/dashboard/common/LoginRequiredPanel";
 import { useAppSelector } from "@/providers";
+import { formatCurrency } from "@/utils/helpers";
 
-const SUBTOTAL = 2_450_000;
-const PROMO_DISCOUNT = 100_000;
-const VALID_PROMO_CODE = "DENTA100";
-
-const paymentMethods: PaymentMethod[] = [
-  { id: "visa-4242", type: "visa", name: "Visa •••• 4242", detail: "Thẻ tín dụng", note: "Hết hạn 12/26" },
-  { id: "momo", type: "momo", name: "Ví MoMo", detail: "090 ••• 1234", note: "Đã liên kết" },
-];
-
-const transactions: Transaction[] = [
-  { id: "1", service: "Kiểm tra định kỳ & Vệ sinh răng", invoiceCode: "INV-2024-089", date: "15 Th05, 2024", amount: 850_000, status: "paid" },
-  { id: "2", service: "Điều trị tủy (Răng 46)", invoiceCode: "INV-2024-072", date: "02 Th05, 2024", amount: 2_450_000, status: "pending" },
-  { id: "3", service: "Chụp X-quang 3D CT Cone Beam", invoiceCode: "INV-2024-065", date: "24 Th04, 2024", amount: 1_200_000, status: "paid" },
-  { id: "4", service: "Tẩy trắng răng Laser", invoiceCode: "INV-2024-058", date: "10 Th04, 2024", amount: 3_500_000, status: "failed" },
-];
-
-const currency = new Intl.NumberFormat("vi-VN", {
-  style: "currency",
-  currency: "VND",
-  maximumFractionDigits: 0,
-});
+function matchesFilter(invoice: PatientInvoice, filter: InvoiceStatusFilter) {
+  if (filter === "all") return true;
+  if (filter === "paid") return invoice.status === "PAID";
+  if (filter === "cancelled") return invoice.status === "CANCELLED";
+  return invoice.status === "UNPAID" || invoice.status === "PARTIAL";
+}
 
 export default function PaymentPage() {
   const { isAuthenticated, accessToken, isHydrated } = useAppSelector((state) => state.login);
   const isLoggedIn = isAuthenticated && Boolean(accessToken);
-  const [selectedMethodId, setSelectedMethodId] = useState(paymentMethods[0].id);
-  const [promoCode, setPromoCode] = useState(VALID_PROMO_CODE);
-  const [discount, setDiscount] = useState(PROMO_DISCOUNT);
-  const [promoMessage, setPromoMessage] = useState<string | null>("Đã áp dụng mã thành công");
-  const [statusFilter, setStatusFilter] = useState<PaymentStatusFilter>("all");
-  const [notice, setNotice] = useState<string | null>(null);
+  const queryClient = useQueryClient();
 
-  const total = SUBTOTAL - discount;
-  const visibleTransactions = useMemo(
-    () => statusFilter === "all" ? transactions : transactions.filter((item) => item.status === statusFilter),
-    [statusFilter],
+  const invoicesQuery = useQuery({
+    queryKey: patientInvoicesQueryKey,
+    queryFn: getMyInvoices,
+    enabled: isLoggedIn,
+    staleTime: 30_000,
+  });
+  const invoices = useMemo(() => invoicesQuery.data ?? [], [invoicesQuery.data]);
+
+  const [chosenId, setChosenId] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<InvoiceStatusFilter>("all");
+  const [promoCode, setPromoCode] = useState("");
+  const [paying, setPaying] = useState(false);
+  const [payError, setPayError] = useState<string | null>(null);
+  const [transfer, setTransfer] = useState<BankTransferPayment | null>(null);
+
+  const payableInvoices = useMemo(() => invoices.filter(isPayable), [invoices]);
+  // Hoá đơn đang chọn để thanh toán: người dùng chọn, nếu không thì hoá đơn chưa trả gần nhất
+  const selected =
+    payableInvoices.find((invoice) => invoice.id === chosenId) ?? payableInvoices[0] ?? null;
+  const totalDue = payableInvoices.reduce((sum, invoice) => sum + invoice.remaining_amount, 0);
+  const visibleInvoices = useMemo(
+    () => invoices.filter((invoice) => matchesFilter(invoice, statusFilter)),
+    [invoices, statusFilter],
   );
 
-  const applyPromoCode = () => {
-    const isValid = promoCode.trim().toUpperCase() === VALID_PROMO_CODE;
-    setDiscount(isValid ? PROMO_DISCOUNT : 0);
-    setPromoMessage(isValid ? "Đã áp dụng mã thành công" : "Mã giảm giá không hợp lệ");
+  const selectInvoice = (invoice: PatientInvoice) => {
+    setChosenId(invoice.id);
+    setPromoCode("");
+    setPayError(null);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const payNow = () => {
-    const selectedMethod = paymentMethods.find((method) => method.id === selectedMethodId);
-    setNotice(`Đang chuyển đến bước xác nhận thanh toán qua ${selectedMethod?.name ?? "phương thức đã chọn"}.`);
+  const startPayment = async () => {
+    if (!selected) return;
+    setPaying(true);
+    setPayError(null);
+    try {
+      const payment = await createBankTransferPayment(selected.id, promoCode);
+      setTransfer(payment);
+      // Mã giảm giá có thể đã đổi số tiền: tải lại danh sách hoá đơn
+      void queryClient.invalidateQueries({ queryKey: patientInvoicesQueryKey });
+    } catch (error) {
+      setPayError(getApiErrorMessage(error, "Không tạo được mã QR thanh toán. Vui lòng thử lại."));
+    } finally {
+      setPaying(false);
+    }
   };
 
-  const downloadInvoice = (transaction: Transaction) => {
-    setNotice(`Đang chuẩn bị hóa đơn ${transaction.invoiceCode}.`);
-  };
+  const closeTransfer = useCallback(() => setTransfer(null), []);
+  const handlePaid = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: patientInvoicesQueryKey });
+  }, [queryClient]);
 
-  // Show LoginRequiredPanel ONLY after auth hydration completes and user is confirmed unauthenticated
   if (isHydrated && !isLoggedIn) {
     return (
       <LoginRequiredPanel
@@ -86,76 +104,77 @@ export default function PaymentPage() {
 
   return (
     <main className="mx-auto w-full max-w-[1360px] space-y-8 px-4 py-7 sm:px-6 sm:py-9 lg:px-8">
-      {/* Intro Header Section (Left-aligned) */}
-      <section className="py-2 space-y-3">
+      <section className="flex flex-col gap-4 py-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
+          <h1 className="text-2xl font-black text-[#07366f] sm:text-3xl">Thanh Toán &amp; Hóa Đơn</h1>
+          <p className="mt-1 max-w-3xl text-sm leading-relaxed text-slate-600">
+            Xem các hoá đơn của bạn và người thân, thanh toán chuyển khoản bằng mã QR.
+          </p>
         </div>
-
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h1 className="text-2xl sm:text-3xl font-black text-[#07366f]">
-              Thanh Toán &amp; Hóa Đơn
-            </h1>
-            <p className="text-sm text-slate-600 leading-relaxed max-w-3xl mt-1">
-              Quản lý tài chính nha khoa và các đặc quyền thành viên của bạn.
-            </p>
-          </div>
-          <div className="inline-flex items-center gap-2 self-start rounded-lg bg-blue-50 px-3 py-2 text-[10px] font-semibold text-[#0863c5] sm:self-auto">
-            <DashboardIcon name="sparkles" className="h-4 w-4" />
-            Bảo hiểm của bạn đã giúp tiết kiệm 15% trong tháng này.
-          </div>
-        </div>
-      </section>
-
-      <div className="mt-5 space-y-7">
-        <PaymentSummary
-          service="Điều trị tủy (Răng 46)"
-          invoiceCode="INV-2024-072"
-          subtotal={SUBTOTAL}
-          discount={discount}
-          total={total}
-          points={1_250}
-          promoCode={promoCode}
-          promoMessage={promoMessage}
-          onPromoCodeChange={(value) => {
-            setPromoCode(value);
-            setPromoMessage(null);
-          }}
-          onApplyPromo={applyPromoCode}
-        />
-
-        <PaymentMethods
-          methods={paymentMethods}
-          selectedId={selectedMethodId}
-          onSelect={setSelectedMethodId}
-          onAddMethod={() => setNotice("Tính năng thêm phương thức thanh toán đang được hoàn thiện.")}
-        />
-
-        <button
-          type="button"
-          onClick={payNow}
-          className="flex h-14 w-full items-center justify-center gap-2 rounded-xl bg-[#0863c5] px-4 text-sm font-bold text-white shadow-lg shadow-blue-200 transition hover:bg-[#0756aa]"
-        >
-          <DashboardIcon name="shield" className="h-5 w-5" />
-          Xác nhận &amp; Thanh toán ngay ({currency.format(total)})
-        </button>
-
-        {notice && (
-          <div role="status" className="flex items-center justify-between gap-4 rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-xs text-blue-700">
-            <span>{notice}</span>
-            <button type="button" onClick={() => setNotice(null)} className="shrink-0 font-bold hover:underline">Đóng</button>
+        {payableInvoices.length > 0 && (
+          <div className="inline-flex items-center gap-2 self-start rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-700 sm:self-auto">
+            <DashboardIcon name="document" className="h-4 w-4" />
+            {payableInvoices.length} hoá đơn chưa thanh toán · {formatCurrency(totalDue)}
           </div>
         )}
+      </section>
 
-        <TransactionHistory
-          transactions={visibleTransactions}
-          filter={statusFilter}
-          onFilterChange={setStatusFilter}
-          onDownload={downloadInvoice}
-        />
+      {invoicesQuery.isLoading || (!isHydrated && !invoicesQuery.data) ? (
+        <div className="space-y-4" aria-busy="true">
+          <div className="h-56 animate-pulse rounded-2xl bg-slate-100" />
+          <div className="h-40 animate-pulse rounded-2xl bg-slate-100" />
+        </div>
+      ) : invoicesQuery.isError ? (
+        <div role="alert" className="flex flex-col items-center gap-3 rounded-2xl border border-rose-100 bg-rose-50/60 px-5 py-10 text-center">
+          <p className="text-sm font-semibold text-rose-600">Không tải được danh sách hoá đơn.</p>
+          <button
+            type="button"
+            onClick={() => void invoicesQuery.refetch()}
+            className="h-9 rounded-lg border border-rose-200 bg-white px-4 text-xs font-bold text-rose-600 transition hover:bg-rose-50"
+          >
+            Thử lại
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-7">
+          {selected ? (
+            <PaymentSummary
+              key={selected.id}
+              invoice={selected}
+              promoCode={promoCode}
+              onPromoCodeChange={(value) => {
+                setPromoCode(value);
+                setPayError(null);
+              }}
+              onPay={() => void startPayment()}
+              paying={paying}
+              error={payError}
+            />
+          ) : (
+            <section className="flex flex-col items-center gap-2 rounded-2xl border border-emerald-100 bg-emerald-50/50 px-5 py-8 text-center">
+              <span className="grid h-11 w-11 place-items-center rounded-full bg-emerald-100 text-lg text-emerald-600">✓</span>
+              <p className="text-sm font-bold text-slate-800">Bạn không có hoá đơn nào cần thanh toán</p>
+              <p className="text-xs text-slate-500">
+                Hoá đơn sẽ xuất hiện ở đây sau khi phòng khám lập hoá đơn cho lần khám của bạn.
+              </p>
+            </section>
+          )}
 
-        <BillingSupport />
-      </div>
+          <TransactionHistory
+            invoices={visibleInvoices}
+            filter={statusFilter}
+            onFilterChange={setStatusFilter}
+            selectedId={selected?.id ?? null}
+            onSelect={selectInvoice}
+          />
+
+          <BillingSupport />
+        </div>
+      )}
+
+      {transfer && (
+        <BankTransferModal payment={transfer} onClose={closeTransfer} onPaid={handlePaid} />
+      )}
     </main>
   );
 }

@@ -23,9 +23,12 @@ export function SchedulePicker({
   onSelectDate,
   onSelectTime,
 }: SchedulePickerProps) {
-  const visibleTimes = Array.from(new Set([...times, ...blockedTimes])).sort(
-    (left, right) => toMinutes(left) - toMinutes(right),
-  );
+  // Chưa chọn ngày thì chưa hiện giờ, tránh hiểu nhầm là giờ trống của một ngày nào đó
+  const visibleTimes = selectedDateId
+    ? Array.from(new Set([...times, ...blockedTimes])).sort(
+        (left, right) => toMinutes(left) - toMinutes(right),
+      )
+    : [];
 
   return (
     <fieldset>
@@ -88,7 +91,11 @@ export function SchedulePicker({
             ) : null;
           })()}
           <div className="mt-3 grid max-h-48 grid-cols-2 gap-2 overflow-y-auto pr-1">
-            {visibleTimes.length === 0 ? (
+            {!selectedDateId ? (
+              <p className="col-span-2 rounded-lg bg-blue-50 px-3 py-2.5 text-center text-xs font-semibold text-[#0863c5]">
+                Chọn ngày khám để xem khung giờ còn trống.
+              </p>
+            ) : visibleTimes.length === 0 ? (
               <p className="col-span-2 rounded-lg bg-amber-50 px-3 py-2.5 text-center text-xs font-semibold text-amber-700">
                 Ngày này không còn khung giờ hợp lệ.
               </p>

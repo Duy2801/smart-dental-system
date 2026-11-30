@@ -1,10 +1,16 @@
+export { BankTransferModal } from "./components/BankTransferModal";
 export { BillingSupport } from "./components/BillingSupport";
-export { PaymentMethods } from "./components/PaymentMethods";
 export { PaymentSummary } from "./components/PaymentSummary";
 export { TransactionHistory } from "./components/TransactionHistory";
+export {
+  createBankTransferPayment,
+  getMyInvoices,
+  isPayable,
+  patientInvoicesQueryKey,
+} from "./api";
 export type {
-  PaymentMethod,
-  PaymentStatusFilter,
-  Transaction,
-  TransactionStatus,
+  BankTransferPayment,
+  InvoiceStatus,
+  InvoiceStatusFilter,
+  PatientInvoice,
 } from "./types";

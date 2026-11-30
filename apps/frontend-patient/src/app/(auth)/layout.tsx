@@ -51,7 +51,7 @@ function AuthFooter() {
 
 export default function AuthLayout({ children }: { children: ReactNode }) {
   return (
-    <div className="grid min-h-dvh lg:h-dvh w-full lg:grid-cols-2 lg:gap-3 lg:p-3 bg-white text-slate-900 antialiased selection:bg-blue-600 selection:text-white">
+    <div className="grid min-h-dvh lg:h-dvh w-full grid-cols-[minmax(0,1fr)] lg:grid-cols-2 lg:gap-3 lg:p-3 bg-white text-slate-900 antialiased selection:bg-blue-600 selection:text-white">
       <AuthShowcase />
 
       {/* Cột form: nền trắng trên desktop, form không khung viền */}

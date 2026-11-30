@@ -1277,7 +1277,7 @@ function MedicalRecordsContent() {
                         Ghi chép lâm sàng
                       </h3>
                       <ClinicalScribeReview
-                        key={detail.id}
+                        key={`scribe-${detail.id}`}
                         patientId={detail.patientId}
                         serviceName={detail.serviceName}
                         current={{
@@ -1372,7 +1372,7 @@ function MedicalRecordsContent() {
                         </div>
 
                         <details
-                          key={detail.id}
+                          key={`notes-${detail.id}`}
                           open={Boolean(detail.internalNotes)}
                           className="group rounded-xl border border-border bg-slate-50/50"
                         >
@@ -1440,7 +1440,7 @@ function MedicalRecordsContent() {
                       </h3>
                     </div>
                     <details
-                      key={detail.id}
+                      key={`images-${detail.id}`}
                       id="record-images"
                       open={form.images.length === 0}
                       className="group scroll-mt-6 rounded-xl border border-border"
@@ -1504,7 +1504,7 @@ function MedicalRecordsContent() {
                         image.modality === "PANORAMIC",
                     ) && (
                       <DentalXrayAnalyzer
-                        key={detail.id}
+                        key={`xray-${detail.id}`}
                         patientId={detail.patientId}
                         patientName={detail.patientName}
                         clinicalNoteHint={[form.chiefComplaint, form.diagnosis]

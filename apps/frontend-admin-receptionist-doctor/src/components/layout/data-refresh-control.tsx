@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
 import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { ArrowsCounterClockwise } from "@phosphor-icons/react";
 import { cn } from "@/src/lib/utils/cn";
+
+const subscribeNoop = () => () => {};
 
 export function DataRefreshControl() {
   const queryClient = useQueryClient();
@@ -25,7 +27,15 @@ export function DataRefreshControl() {
     return () => clearInterval(interval);
   }, [queryClient]);
 
-  const isBusy = isManualRefreshing || isFetchingCount > 0 || isPending;
+  // Server luôn render trạng thái "rảnh"; chỉ phản ánh trạng thái fetch sau khi
+  // hydrate xong để tránh lỗi hydration mismatch (client có thể đang fetch sẵn).
+  const hydrated = useSyncExternalStore(
+    subscribeNoop,
+    () => true,
+    () => false,
+  );
+  const isBusy =
+    hydrated && (isManualRefreshing || isFetchingCount > 0 || isPending);
 
   const handleManualRefresh = async () => {
     if (isBusy) return;

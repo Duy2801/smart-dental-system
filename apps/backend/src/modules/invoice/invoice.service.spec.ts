@@ -135,3 +135,40 @@ describe('InvoiceService.findAll', () => {
     expect(findMany.mock.calls[1][0]).not.toHaveProperty('take');
   });
 });
+
+describe('InvoiceService.findForPatientUser', () => {
+  const buildPrisma = () => ({
+    invoice: { findMany: jest.fn().mockResolvedValue([]) },
+    videoConsultation: { findMany: jest.fn().mockResolvedValue([]) },
+  });
+
+  it('only returns non-draft invoices owned by or linked to the user', async () => {
+    const prisma = buildPrisma();
+    await new InvoiceService(prisma as never).findForPatientUser('user-1');
+
+    const [[{ where }]] = prisma.invoice.findMany.mock.calls as [
+      [{ where: Record<string, unknown> & { OR: unknown[] } }],
+    ];
+    expect(where.status).toEqual({ not: 'DRAFT' });
+    expect(where.patientId).toBeUndefined();
+    expect(where.OR).toEqual([
+      { patient: { userId: 'user-1' } },
+      { patient: { patientAccounts: { some: { userId: 'user-1' } } } },
+      { appointment: { createdBy: 'user-1' } },
+    ]);
+  });
+
+  it('narrows to one family profile when patientId is given', async () => {
+    const prisma = buildPrisma();
+    await new InvoiceService(prisma as never).findForPatientUser(
+      'user-1',
+      'patient-9',
+    );
+
+    const [[{ where }]] = prisma.invoice.findMany.mock.calls as [
+      [{ where: Record<string, unknown> & { OR: unknown[] } }],
+    ];
+    expect(where.patientId).toBe('patient-9');
+    expect(where.OR).toHaveLength(3);
+  });
+});

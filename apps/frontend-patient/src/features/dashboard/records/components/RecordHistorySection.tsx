@@ -200,7 +200,7 @@ export function RecordHistorySection({
 
       {/* Main Consolidated Dashboard Panel */}
       <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
-        <div className="grid gap-0 lg:grid-cols-[340px_minmax(0,1fr)]">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-0 lg:grid-cols-[340px_minmax(0,1fr)]">
           <div className="border-b border-slate-200 bg-[#f4f9fd]/70 p-4 sm:p-5 lg:border-b-0 lg:border-r space-y-4">
             {/* Section 1: Family Profile Picker */}
             {profiles.length > 0 && (

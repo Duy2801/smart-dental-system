@@ -132,7 +132,7 @@ export function RecordPatientHeader({ patient, doctor, specialty, recordDate }: 
       </div>
 
       {/* 3. Bottom Medical Alert & In-Charge Doctor Strip */}
-      <div className="grid gap-3 pt-1 sm:grid-cols-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 pt-1 sm:grid-cols-2">
         {/* Panel 1: Medical History / Allergy */}
         <div
           className={`flex items-start gap-3 rounded-xl p-3.5 transition-colors ${

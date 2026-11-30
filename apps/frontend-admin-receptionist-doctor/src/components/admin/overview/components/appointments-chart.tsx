@@ -20,7 +20,7 @@ export function AppointmentsChart({ data }: AppointmentsChartProps) {
 
   return (
     <AdminCard
-      title="Lịch hẹn 7 ngày qua"
+      title="Biểu đồ lịch hẹn 7 ngày qua"
       description={`Tổng ${total} lịch hẹn · trung bình ${average}/ngày`}
       icon={<ChartBar size={18} weight="duotone" />}
       className="h-full"

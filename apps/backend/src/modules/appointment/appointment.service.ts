@@ -4,6 +4,8 @@ import {
   ConflictException,
   Injectable,
   Logger,
+  OnModuleDestroy,
+  OnModuleInit,
 } from '@nestjs/common';
 import type { Queue } from 'bull';
 import { randomBytes } from 'crypto';
@@ -115,9 +117,16 @@ type PatientBookingPolicy = {
   onlineBookingBlocked: boolean;
 };
 
+/** Lịch PENDING đã qua giờ kết thúc quá khoảng này mà chưa được xác nhận thì tự huỷ */
+export const STALE_PENDING_GRACE_MS = 2 * 60 * 60 * 1000;
+const STALE_PENDING_SWEEP_INTERVAL_MS = 30 * 60 * 1000;
+export const STALE_PENDING_CANCELLATION_REASON =
+  'Tự động huỷ: đã qua giờ hẹn nhưng phòng khám chưa xác nhận lịch.';
+
 @Injectable()
-export class AppointmentService {
+export class AppointmentService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(AppointmentService.name);
+  private stalePendingTimer?: ReturnType<typeof setInterval>;
 
   constructor(
     private prisma: PrismaService,
@@ -126,6 +135,67 @@ export class AppointmentService {
     private redis: RedisService,
     @InjectQueue('mail-queue') private readonly mailQueue: Queue,
   ) {}
+
+  onModuleInit() {
+    if (process.env.NODE_ENV === 'test') return;
+    const run = () =>
+      this.cancelStalePendingAppointments().catch((err: unknown) =>
+        this.logger.error(
+          `Background job cancelStalePendingAppointments failed: ${err instanceof Error ? err.message : String(err)}`,
+        ),
+      );
+    void run();
+    this.stalePendingTimer = setInterval(
+      () => void run(),
+      STALE_PENDING_SWEEP_INTERVAL_MS,
+    );
+    this.stalePendingTimer.unref?.();
+  }
+
+  onModuleDestroy() {
+    if (this.stalePendingTimer) clearInterval(this.stalePendingTimer);
+  }
+
+  /**
+   * Lịch hẹn vẫn "Chờ xác nhận" dù đã qua giờ khám (quá STALE_PENDING_GRACE_MS) thì không
+   * còn ý nghĩa: chuyển sang CANCELLED (không phải NO_SHOW, vì lỗi không do bệnh nhân,
+   * nên không bị tính vào giới hạn vắng mặt). Không gửi email.
+   */
+  async cancelStalePendingAppointments(now = new Date()) {
+    const cutoff = new Date(now.getTime() - STALE_PENDING_GRACE_MS);
+    const stale = await this.prisma.appointment.findMany({
+      where: { status: AppointmentStatus.PENDING, endAt: { lt: cutoff } },
+      select: { id: true, patientId: true },
+      take: 500,
+    });
+    if (stale.length === 0) return 0;
+
+    const result = await this.prisma.appointment.updateMany({
+      where: {
+        id: { in: stale.map((row) => row.id) },
+        status: AppointmentStatus.PENDING,
+      },
+      data: {
+        status: AppointmentStatus.CANCELLED,
+        cancellationReason: STALE_PENDING_CANCELLATION_REASON,
+        cancelledAt: now,
+      },
+    });
+
+    const patientIds = [
+      ...new Set(stale.map((row) => row.patientId).filter(Boolean)),
+    ] as string[];
+    await this.invalidateBookingCache();
+    await Promise.all(
+      patientIds.map((id) =>
+        this.redis.del(`patient:records:${id}`).catch(() => undefined),
+      ),
+    );
+    this.logger.log(
+      `Auto-cancelled ${result.count} stale pending appointment(s)`,
+    );
+    return result.count;
+  }
 
   private withDerivedService<T extends Record<string, any>>(appointment: T) {
     const service =

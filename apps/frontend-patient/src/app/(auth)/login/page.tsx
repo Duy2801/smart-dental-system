@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { apiLogin, apiLoginWithGoogle } from "@/features/auth/api";
 import { LoginForm } from "@/features/auth";
 import type { CaptchaHandle } from "@/features/auth/login/CaptchaWidget";
-import { login, useAppDispatch } from "@/providers";
+import { login, useAppDispatch, useAppSelector } from "@/providers";
 
 const authErrorMessages: Record<string, string> = {
   "auth.invalid_credentials": "Email hoặc mật khẩu không đúng.",
@@ -91,6 +91,16 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const captchaRef = useRef<CaptchaHandle>(null);
   const captchaEnabled = Boolean(process.env.NEXT_PUBLIC_WAU_CAPTCHA_SITE_KEY);
+  const { isAuthenticated, accessToken, isHydrated } = useAppSelector(
+    (state) => state.login,
+  );
+
+  // Đã đăng nhập mà mở lại trang đăng nhập: chuyển thẳng về trang cần đến
+  useEffect(() => {
+    if (!isHydrated || !isAuthenticated || !accessToken) return;
+    if (submitting || googleSubmitting) return;
+    router.replace(getSafeRedirectPath());
+  }, [isHydrated, isAuthenticated, accessToken, submitting, googleSubmitting, router]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;

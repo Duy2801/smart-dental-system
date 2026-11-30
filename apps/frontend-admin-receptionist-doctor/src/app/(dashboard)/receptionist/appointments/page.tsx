@@ -86,15 +86,11 @@ function shiftDate(dateId: string, days: number): string {
 
 function formatDateLabel(dateId: string): string {
   const today = localDateStr();
-  const label = new Date(`${dateId}T00:00:00+07:00`).toLocaleDateString(
-    "vi-VN",
-    {
-      timeZone: "Asia/Ho_Chi_Minh",
-      weekday: "short",
-      day: "2-digit",
-      month: "2-digit",
-    },
-  );
+  // Tự format thay vì toLocaleDateString: ICU của Node ("Th 2") và trình duyệt
+  // ("Thứ 2") khác nhau nên gây lỗi hydration.
+  const [, month, day] = dateId.split("-");
+  const weekday = new Date(`${dateId}T12:00:00+07:00`).getUTCDay();
+  const label = `${weekday === 0 ? "CN" : `Thứ ${weekday + 1}`}, ${day}/${month}`;
   if (dateId === today) return `Hôm nay — ${label}`;
   if (dateId === shiftDate(today, -1)) return `Hôm qua — ${label}`;
   if (dateId === shiftDate(today, 1)) return `Ngày mai — ${label}`;

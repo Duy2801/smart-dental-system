@@ -367,7 +367,7 @@ export function HomeHeroSearchSlideshow() {
             <span className="h-6 w-24 shrink-0 animate-pulse rounded-full bg-slate-200/80" />
           </div>
         ) : suggestions.length > 0 ? (
-          <div className="flex items-center gap-2 overflow-hidden px-4 py-2.5 sm:px-6 text-xs text-slate-600 border-b border-slate-100/60">
+          <div className="no-scrollbar flex items-center gap-2 overflow-x-auto px-4 py-2.5 sm:px-6 text-xs text-slate-600 border-b border-slate-100/60">
             <span className="font-extrabold text-slate-400 shrink-0 text-[11px] uppercase tracking-wider">Gợi ý:</span>
             {suggestions.map((item) => (
               <Link

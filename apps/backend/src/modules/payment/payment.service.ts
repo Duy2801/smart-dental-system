@@ -58,7 +58,20 @@ export class PaymentService {
       (patientUserId && patientUserId === user.userId) ||
       (appointmentCreatedBy && appointmentCreatedBy === user.userId);
 
-    if (!isOwner) {
+    // Hồ sơ người thân được liên kết với tài khoản (PatientAccount) cũng được thanh toán
+    const isLinkedProfile =
+      !isOwner &&
+      !!(await this.prisma.patientAccount.findUnique({
+        where: {
+          userId_patientId: {
+            userId: user.userId,
+            patientId: invoice.patientId,
+          },
+        },
+        select: { id: true },
+      }));
+
+    if (!isOwner && !isLinkedProfile) {
       throw new ForbiddenException('invoice.access_denied');
     }
   }

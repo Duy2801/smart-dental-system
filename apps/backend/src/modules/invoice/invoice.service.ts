@@ -4,6 +4,7 @@ import {
   InvoiceType,
   PaymentStatus,
 } from '../../../prisma/generated/enums';
+import { Prisma } from '../../../prisma/generated/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { InvoiceQueryDto } from './dto/invoice-query.dto';
 
@@ -34,8 +35,8 @@ export class InvoiceService {
                 },
               };
 
-    const invoices = await this.prisma.invoice.findMany({
-      where: {
+    return this.listInvoices(
+      {
         ...statusWhere,
         ...(search
           ? {
@@ -57,6 +58,29 @@ export class InvoiceService {
             }
           : {}),
       },
+      query.limit,
+    );
+  }
+
+  /**
+   * Hoá đơn của bệnh nhân đang đăng nhập: hồ sơ chính, hồ sơ người thân được liên kết
+   * và hoá đơn của lịch hẹn do chính tài khoản đặt. Không trả hoá đơn nháp (DRAFT).
+   */
+  async findForPatientUser(userId: string, patientId?: string) {
+    return this.listInvoices({
+      status: { not: InvoiceStatus.DRAFT },
+      ...(patientId ? { patientId } : {}),
+      OR: [
+        { patient: { userId } },
+        { patient: { patientAccounts: { some: { userId } } } },
+        { appointment: { createdBy: userId } },
+      ],
+    });
+  }
+
+  private async listInvoices(where: Prisma.InvoiceWhereInput, limit?: number) {
+    const invoices = await this.prisma.invoice.findMany({
+      where,
       include: {
         patient: { include: { user: true } },
         appointment: {
@@ -77,7 +101,7 @@ export class InvoiceService {
         },
       },
       orderBy: [{ issuedAt: 'desc' }, { invoiceCode: 'desc' }],
-      ...(query.limit ? { take: query.limit } : {}),
+      ...(limit ? { take: limit } : {}),
     });
 
     const consultationIds = invoices.flatMap((invoice) =>
@@ -140,6 +164,11 @@ export class InvoiceService {
           invoice.patient.user?.fullName ??
           'Bệnh nhân',
         doctor_name: doctorName,
+        service_name:
+          invoice.appointment?.treatmentMethod?.service?.name ?? null,
+        treatment_method_name:
+          invoice.appointment?.treatmentMethod?.name ?? null,
+        scheduled_at: invoice.appointment?.scheduledAt?.toISOString() ?? null,
         issued_at: (invoice.issuedAt ?? new Date()).toISOString(),
         subtotal: Number(invoice.subtotal),
         discount_amount: Number(invoice.discountAmount),
