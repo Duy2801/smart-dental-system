@@ -371,6 +371,7 @@ export const DoctorScalarFieldEnum = {
   workplace: 'workplace',
   yearsExperience: 'yearsExperience',
   isActive: 'isActive',
+  acceptsVideoConsultation: 'acceptsVideoConsultation',
   createdAt: 'createdAt'
 } as const
 

@@ -443,6 +443,7 @@ export class VideoConsultationService implements OnModuleInit {
       const doctors = await this.prisma.doctor.findMany({
         where: {
           isActive: true,
+          acceptsVideoConsultation: true,
           user: { status: 'ACTIVE' },
           availability: {
             some: {
@@ -506,10 +507,14 @@ export class VideoConsultationService implements OnModuleInit {
 
       const doctor = await this.prisma.doctor.findUnique({
         where: { id: doctorId },
-        select: { id: true, isActive: true },
+        select: { id: true, isActive: true, acceptsVideoConsultation: true },
       });
       if (!doctor || !doctor.isActive) {
         throw new NotFoundException('Không tìm thấy bác sĩ');
+      }
+      // Bác sĩ đã tắt nhận tư vấn: không mở slot mới. Lịch đã đặt vẫn được đổi giờ.
+      if (doctor.acceptsVideoConsultation === false && !excludeConsultationId) {
+        return [];
       }
 
       // 1. Kiểm tra cấu hình giờ hoạt động phòng khám (ClinicConfig)

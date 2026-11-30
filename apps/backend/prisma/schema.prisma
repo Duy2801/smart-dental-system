@@ -530,18 +530,20 @@ model PatientAccount {
 }
 
 model Doctor {
-  id              String   @id @default(uuid()) @db.Uuid
-  userId          String   @unique @map("user_id") @db.Uuid
-  doctorCode      String   @unique @map("doctor_code")
-  specialization  String
-  licenseNumber   String?  @unique @map("license_number")
-  avatarUrl       String?  @map("avatar_url") @db.Text
-  bio             String?  @db.Text
-  position        String?
-  workplace       String?
-  yearsExperience Int      @default(0) @map("years_experience")
-  isActive        Boolean  @default(true) @map("is_active")
-  createdAt       DateTime @default(now()) @map("created_at")
+  id                       String   @id @default(uuid()) @db.Uuid
+  userId                   String   @unique @map("user_id") @db.Uuid
+  doctorCode               String   @unique @map("doctor_code")
+  specialization           String
+  licenseNumber            String?  @unique @map("license_number")
+  avatarUrl                String?  @map("avatar_url") @db.Text
+  bio                      String?  @db.Text
+  position                 String?
+  workplace                String?
+  yearsExperience          Int      @default(0) @map("years_experience")
+  isActive                 Boolean  @default(true) @map("is_active")
+  /// Bác sĩ có nhận tư vấn video trực tuyến hay không (admin bật/tắt)
+  acceptsVideoConsultation Boolean  @default(true) @map("accepts_video_consultation")
+  createdAt                DateTime @default(now()) @map("created_at")
 
   user               User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
   availability       DoctorAvailability[]

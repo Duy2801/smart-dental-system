@@ -1,14 +1,17 @@
+import { Suspense } from "react";
 import { Header } from "@/src/components/layout/header";
-import { ServicesPageContent } from "@/src/components/admin/service_pricing";
+import { ServicesAndConsultationTabs } from "@/src/components/admin/service_pricing";
 
 export default function AdminServicesPage() {
   return (
     <>
       <Header
         title="Dịch vụ & Bảng giá"
-        description="Quản lý danh mục dịch vụ nha khoa và thiết lập giá"
+        description="Quản lý dịch vụ nha khoa, bảng giá và gói tư vấn online"
       />
-      <ServicesPageContent />
+      <Suspense fallback={null}>
+        <ServicesAndConsultationTabs />
+      </Suspense>
     </>
   );
 }

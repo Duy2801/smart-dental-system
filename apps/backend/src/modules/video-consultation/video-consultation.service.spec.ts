@@ -156,6 +156,30 @@ describe('VideoConsultationService', () => {
       );
     });
 
+    it('only lists doctors that accept online consultations', async () => {
+      await service.findDoctorsForConsultation();
+
+      expect(prismaMock.doctor.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ acceptsVideoConsultation: true }),
+        }),
+      );
+    });
+
+    it('opens no new slot for a doctor who stopped accepting consultations', async () => {
+      prismaMock.doctor.findUnique.mockResolvedValue({
+        id: 'doctor-off',
+        isActive: true,
+        acceptsVideoConsultation: false,
+      });
+      prismaMock.doctorAvailability.findMany.mockClear();
+
+      await expect(
+        service.getAvailableSlots('doctor-off', '2026-12-10', 30),
+      ).resolves.toEqual([]);
+      expect(prismaMock.doctorAvailability.findMany).not.toHaveBeenCalled();
+    });
+
     it('returns no consultation slots when the doctor has no approved schedule', async () => {
       const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
       const date = new Intl.DateTimeFormat('en-CA', {
@@ -301,7 +325,9 @@ describe('VideoConsultationService', () => {
       const result = await service.start('consult-1', doctorUser);
 
       expect(result.status).toBe(VideoConsultationStatus.IN_PROGRESS);
-      expect(result.meetingUrl).toBe('https://meet.darmstadt.social/sds-consult-consult-1');
+      expect(result.meetingUrl).toBe(
+        'https://meet.darmstadt.social/sds-consult-consult-1',
+      );
       expect(result.roomPin).toBeNull();
     });
 
@@ -321,7 +347,9 @@ describe('VideoConsultationService', () => {
       const scheduledAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
       scheduledAt.setHours(10, 0, 0, 0);
       prismaMock.consultationPackage = {
-        findUnique: jest.fn().mockResolvedValue({ isActive: true, price: 200000 }),
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({ isActive: true, price: 200000 }),
       };
       prismaMock.patient.findUnique.mockResolvedValue({
         id: 'patient-1',

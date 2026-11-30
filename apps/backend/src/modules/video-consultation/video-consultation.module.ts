@@ -4,6 +4,8 @@ import { MailModule } from '../mail/mail.module';
 import { PaymentModule } from '../payment/payment.module';
 import { PrismaModule } from '../prisma/prisma.module';
 import { SocketModule } from '../socket/socket.module';
+import { ConsultationAdminController } from './consultation-admin.controller';
+import { ConsultationAdminService } from './consultation-admin.service';
 import { VideoConsultationController } from './video-consultation.controller';
 import { VideoConsultationService } from './video-consultation.service';
 
@@ -15,8 +17,8 @@ import { VideoConsultationService } from './video-consultation.service';
     MailModule,
     SocketModule,
   ],
-  controllers: [VideoConsultationController],
-  providers: [VideoConsultationService],
+  controllers: [VideoConsultationController, ConsultationAdminController],
+  providers: [VideoConsultationService, ConsultationAdminService],
   exports: [VideoConsultationService],
 })
 export class VideoConsultationModule {}

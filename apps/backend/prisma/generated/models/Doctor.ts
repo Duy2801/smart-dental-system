@@ -46,6 +46,7 @@ export type DoctorMinAggregateOutputType = {
   workplace: string | null
   yearsExperience: number | null
   isActive: boolean | null
+  acceptsVideoConsultation: boolean | null
   createdAt: Date | null
 }
 
@@ -61,6 +62,7 @@ export type DoctorMaxAggregateOutputType = {
   workplace: string | null
   yearsExperience: number | null
   isActive: boolean | null
+  acceptsVideoConsultation: boolean | null
   createdAt: Date | null
 }
 
@@ -76,6 +78,7 @@ export type DoctorCountAggregateOutputType = {
   workplace: number
   yearsExperience: number
   isActive: number
+  acceptsVideoConsultation: number
   createdAt: number
   _all: number
 }
@@ -101,6 +104,7 @@ export type DoctorMinAggregateInputType = {
   workplace?: true
   yearsExperience?: true
   isActive?: true
+  acceptsVideoConsultation?: true
   createdAt?: true
 }
 
@@ -116,6 +120,7 @@ export type DoctorMaxAggregateInputType = {
   workplace?: true
   yearsExperience?: true
   isActive?: true
+  acceptsVideoConsultation?: true
   createdAt?: true
 }
 
@@ -131,6 +136,7 @@ export type DoctorCountAggregateInputType = {
   workplace?: true
   yearsExperience?: true
   isActive?: true
+  acceptsVideoConsultation?: true
   createdAt?: true
   _all?: true
 }
@@ -233,6 +239,7 @@ export type DoctorGroupByOutputType = {
   workplace: string | null
   yearsExperience: number
   isActive: boolean
+  acceptsVideoConsultation: boolean
   createdAt: Date
   _count: DoctorCountAggregateOutputType | null
   _avg: DoctorAvgAggregateOutputType | null
@@ -271,6 +278,7 @@ export type DoctorWhereInput = {
   workplace?: Prisma.StringNullableFilter<"Doctor"> | string | null
   yearsExperience?: Prisma.IntFilter<"Doctor"> | number
   isActive?: Prisma.BoolFilter<"Doctor"> | boolean
+  acceptsVideoConsultation?: Prisma.BoolFilter<"Doctor"> | boolean
   createdAt?: Prisma.DateTimeFilter<"Doctor"> | Date | string
   user?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   availability?: Prisma.DoctorAvailabilityListRelationFilter
@@ -301,6 +309,7 @@ export type DoctorOrderByWithRelationInput = {
   workplace?: Prisma.SortOrderInput | Prisma.SortOrder
   yearsExperience?: Prisma.SortOrder
   isActive?: Prisma.SortOrder
+  acceptsVideoConsultation?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   user?: Prisma.UserOrderByWithRelationInput
   availability?: Prisma.DoctorAvailabilityOrderByRelationAggregateInput
@@ -334,6 +343,7 @@ export type DoctorWhereUniqueInput = Prisma.AtLeast<{
   workplace?: Prisma.StringNullableFilter<"Doctor"> | string | null
   yearsExperience?: Prisma.IntFilter<"Doctor"> | number
   isActive?: Prisma.BoolFilter<"Doctor"> | boolean
+  acceptsVideoConsultation?: Prisma.BoolFilter<"Doctor"> | boolean
   createdAt?: Prisma.DateTimeFilter<"Doctor"> | Date | string
   user?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   availability?: Prisma.DoctorAvailabilityListRelationFilter
@@ -364,6 +374,7 @@ export type DoctorOrderByWithAggregationInput = {
   workplace?: Prisma.SortOrderInput | Prisma.SortOrder
   yearsExperience?: Prisma.SortOrder
   isActive?: Prisma.SortOrder
+  acceptsVideoConsultation?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   _count?: Prisma.DoctorCountOrderByAggregateInput
   _avg?: Prisma.DoctorAvgOrderByAggregateInput
@@ -387,6 +398,7 @@ export type DoctorScalarWhereWithAggregatesInput = {
   workplace?: Prisma.StringNullableWithAggregatesFilter<"Doctor"> | string | null
   yearsExperience?: Prisma.IntWithAggregatesFilter<"Doctor"> | number
   isActive?: Prisma.BoolWithAggregatesFilter<"Doctor"> | boolean
+  acceptsVideoConsultation?: Prisma.BoolWithAggregatesFilter<"Doctor"> | boolean
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"Doctor"> | Date | string
 }
 
@@ -401,6 +413,7 @@ export type DoctorCreateInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
   user: Prisma.UserCreateNestedOneWithoutDoctorProfileInput
   availability?: Prisma.DoctorAvailabilityCreateNestedManyWithoutDoctorInput
@@ -431,6 +444,7 @@ export type DoctorUncheckedCreateInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
   availability?: Prisma.DoctorAvailabilityUncheckedCreateNestedManyWithoutDoctorInput
   appointments?: Prisma.AppointmentUncheckedCreateNestedManyWithoutDoctorInput
@@ -459,6 +473,7 @@ export type DoctorUpdateInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   user?: Prisma.UserUpdateOneRequiredWithoutDoctorProfileNestedInput
   availability?: Prisma.DoctorAvailabilityUpdateManyWithoutDoctorNestedInput
@@ -489,6 +504,7 @@ export type DoctorUncheckedUpdateInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   availability?: Prisma.DoctorAvailabilityUncheckedUpdateManyWithoutDoctorNestedInput
   appointments?: Prisma.AppointmentUncheckedUpdateManyWithoutDoctorNestedInput
@@ -518,6 +534,7 @@ export type DoctorCreateManyInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
 }
 
@@ -532,6 +549,7 @@ export type DoctorUpdateManyMutationInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -547,6 +565,7 @@ export type DoctorUncheckedUpdateManyInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -572,6 +591,7 @@ export type DoctorCountOrderByAggregateInput = {
   workplace?: Prisma.SortOrder
   yearsExperience?: Prisma.SortOrder
   isActive?: Prisma.SortOrder
+  acceptsVideoConsultation?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -591,6 +611,7 @@ export type DoctorMaxOrderByAggregateInput = {
   workplace?: Prisma.SortOrder
   yearsExperience?: Prisma.SortOrder
   isActive?: Prisma.SortOrder
+  acceptsVideoConsultation?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -606,6 +627,7 @@ export type DoctorMinOrderByAggregateInput = {
   workplace?: Prisma.SortOrder
   yearsExperience?: Prisma.SortOrder
   isActive?: Prisma.SortOrder
+  acceptsVideoConsultation?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -854,6 +876,7 @@ export type DoctorCreateWithoutUserInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
   availability?: Prisma.DoctorAvailabilityCreateNestedManyWithoutDoctorInput
   appointments?: Prisma.AppointmentCreateNestedManyWithoutDoctorInput
@@ -882,6 +905,7 @@ export type DoctorUncheckedCreateWithoutUserInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
   availability?: Prisma.DoctorAvailabilityUncheckedCreateNestedManyWithoutDoctorInput
   appointments?: Prisma.AppointmentUncheckedCreateNestedManyWithoutDoctorInput
@@ -926,6 +950,7 @@ export type DoctorUpdateWithoutUserInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   availability?: Prisma.DoctorAvailabilityUpdateManyWithoutDoctorNestedInput
   appointments?: Prisma.AppointmentUpdateManyWithoutDoctorNestedInput
@@ -954,6 +979,7 @@ export type DoctorUncheckedUpdateWithoutUserInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   availability?: Prisma.DoctorAvailabilityUncheckedUpdateManyWithoutDoctorNestedInput
   appointments?: Prisma.AppointmentUncheckedUpdateManyWithoutDoctorNestedInput
@@ -982,6 +1008,7 @@ export type DoctorCreateWithoutSpecializationsInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
   user: Prisma.UserCreateNestedOneWithoutDoctorProfileInput
   availability?: Prisma.DoctorAvailabilityCreateNestedManyWithoutDoctorInput
@@ -1011,6 +1038,7 @@ export type DoctorUncheckedCreateWithoutSpecializationsInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
   availability?: Prisma.DoctorAvailabilityUncheckedCreateNestedManyWithoutDoctorInput
   appointments?: Prisma.AppointmentUncheckedCreateNestedManyWithoutDoctorInput
@@ -1054,6 +1082,7 @@ export type DoctorUpdateWithoutSpecializationsInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   user?: Prisma.UserUpdateOneRequiredWithoutDoctorProfileNestedInput
   availability?: Prisma.DoctorAvailabilityUpdateManyWithoutDoctorNestedInput
@@ -1083,6 +1112,7 @@ export type DoctorUncheckedUpdateWithoutSpecializationsInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   availability?: Prisma.DoctorAvailabilityUncheckedUpdateManyWithoutDoctorNestedInput
   appointments?: Prisma.AppointmentUncheckedUpdateManyWithoutDoctorNestedInput
@@ -1110,6 +1140,7 @@ export type DoctorCreateWithoutEducationsInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
   user: Prisma.UserCreateNestedOneWithoutDoctorProfileInput
   availability?: Prisma.DoctorAvailabilityCreateNestedManyWithoutDoctorInput
@@ -1139,6 +1170,7 @@ export type DoctorUncheckedCreateWithoutEducationsInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
   availability?: Prisma.DoctorAvailabilityUncheckedCreateNestedManyWithoutDoctorInput
   appointments?: Prisma.AppointmentUncheckedCreateNestedManyWithoutDoctorInput
@@ -1182,6 +1214,7 @@ export type DoctorUpdateWithoutEducationsInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   user?: Prisma.UserUpdateOneRequiredWithoutDoctorProfileNestedInput
   availability?: Prisma.DoctorAvailabilityUpdateManyWithoutDoctorNestedInput
@@ -1211,6 +1244,7 @@ export type DoctorUncheckedUpdateWithoutEducationsInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   availability?: Prisma.DoctorAvailabilityUncheckedUpdateManyWithoutDoctorNestedInput
   appointments?: Prisma.AppointmentUncheckedUpdateManyWithoutDoctorNestedInput
@@ -1238,6 +1272,7 @@ export type DoctorCreateWithoutCertificatesInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
   user: Prisma.UserCreateNestedOneWithoutDoctorProfileInput
   availability?: Prisma.DoctorAvailabilityCreateNestedManyWithoutDoctorInput
@@ -1267,6 +1302,7 @@ export type DoctorUncheckedCreateWithoutCertificatesInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
   availability?: Prisma.DoctorAvailabilityUncheckedCreateNestedManyWithoutDoctorInput
   appointments?: Prisma.AppointmentUncheckedCreateNestedManyWithoutDoctorInput
@@ -1310,6 +1346,7 @@ export type DoctorUpdateWithoutCertificatesInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   user?: Prisma.UserUpdateOneRequiredWithoutDoctorProfileNestedInput
   availability?: Prisma.DoctorAvailabilityUpdateManyWithoutDoctorNestedInput
@@ -1339,6 +1376,7 @@ export type DoctorUncheckedUpdateWithoutCertificatesInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   availability?: Prisma.DoctorAvailabilityUncheckedUpdateManyWithoutDoctorNestedInput
   appointments?: Prisma.AppointmentUncheckedUpdateManyWithoutDoctorNestedInput
@@ -1366,6 +1404,7 @@ export type DoctorCreateWithoutMediaInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
   user: Prisma.UserCreateNestedOneWithoutDoctorProfileInput
   availability?: Prisma.DoctorAvailabilityCreateNestedManyWithoutDoctorInput
@@ -1395,6 +1434,7 @@ export type DoctorUncheckedCreateWithoutMediaInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
   availability?: Prisma.DoctorAvailabilityUncheckedCreateNestedManyWithoutDoctorInput
   appointments?: Prisma.AppointmentUncheckedCreateNestedManyWithoutDoctorInput
@@ -1438,6 +1478,7 @@ export type DoctorUpdateWithoutMediaInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   user?: Prisma.UserUpdateOneRequiredWithoutDoctorProfileNestedInput
   availability?: Prisma.DoctorAvailabilityUpdateManyWithoutDoctorNestedInput
@@ -1467,6 +1508,7 @@ export type DoctorUncheckedUpdateWithoutMediaInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   availability?: Prisma.DoctorAvailabilityUncheckedUpdateManyWithoutDoctorNestedInput
   appointments?: Prisma.AppointmentUncheckedUpdateManyWithoutDoctorNestedInput
@@ -1494,6 +1536,7 @@ export type DoctorCreateWithoutAvailabilityInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
   user: Prisma.UserCreateNestedOneWithoutDoctorProfileInput
   appointments?: Prisma.AppointmentCreateNestedManyWithoutDoctorInput
@@ -1523,6 +1566,7 @@ export type DoctorUncheckedCreateWithoutAvailabilityInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
   appointments?: Prisma.AppointmentUncheckedCreateNestedManyWithoutDoctorInput
   certificates?: Prisma.DoctorCertificateUncheckedCreateNestedManyWithoutDoctorInput
@@ -1566,6 +1610,7 @@ export type DoctorUpdateWithoutAvailabilityInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   user?: Prisma.UserUpdateOneRequiredWithoutDoctorProfileNestedInput
   appointments?: Prisma.AppointmentUpdateManyWithoutDoctorNestedInput
@@ -1595,6 +1640,7 @@ export type DoctorUncheckedUpdateWithoutAvailabilityInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   appointments?: Prisma.AppointmentUncheckedUpdateManyWithoutDoctorNestedInput
   certificates?: Prisma.DoctorCertificateUncheckedUpdateManyWithoutDoctorNestedInput
@@ -1622,6 +1668,7 @@ export type DoctorCreateWithoutAppointmentsInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
   user: Prisma.UserCreateNestedOneWithoutDoctorProfileInput
   availability?: Prisma.DoctorAvailabilityCreateNestedManyWithoutDoctorInput
@@ -1651,6 +1698,7 @@ export type DoctorUncheckedCreateWithoutAppointmentsInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
   availability?: Prisma.DoctorAvailabilityUncheckedCreateNestedManyWithoutDoctorInput
   certificates?: Prisma.DoctorCertificateUncheckedCreateNestedManyWithoutDoctorInput
@@ -1694,6 +1742,7 @@ export type DoctorUpdateWithoutAppointmentsInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   user?: Prisma.UserUpdateOneRequiredWithoutDoctorProfileNestedInput
   availability?: Prisma.DoctorAvailabilityUpdateManyWithoutDoctorNestedInput
@@ -1723,6 +1772,7 @@ export type DoctorUncheckedUpdateWithoutAppointmentsInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   availability?: Prisma.DoctorAvailabilityUncheckedUpdateManyWithoutDoctorNestedInput
   certificates?: Prisma.DoctorCertificateUncheckedUpdateManyWithoutDoctorNestedInput
@@ -1750,6 +1800,7 @@ export type DoctorCreateWithoutMedicalRecordsInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
   user: Prisma.UserCreateNestedOneWithoutDoctorProfileInput
   availability?: Prisma.DoctorAvailabilityCreateNestedManyWithoutDoctorInput
@@ -1779,6 +1830,7 @@ export type DoctorUncheckedCreateWithoutMedicalRecordsInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
   availability?: Prisma.DoctorAvailabilityUncheckedCreateNestedManyWithoutDoctorInput
   appointments?: Prisma.AppointmentUncheckedCreateNestedManyWithoutDoctorInput
@@ -1822,6 +1874,7 @@ export type DoctorUpdateWithoutMedicalRecordsInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   user?: Prisma.UserUpdateOneRequiredWithoutDoctorProfileNestedInput
   availability?: Prisma.DoctorAvailabilityUpdateManyWithoutDoctorNestedInput
@@ -1851,6 +1904,7 @@ export type DoctorUncheckedUpdateWithoutMedicalRecordsInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   availability?: Prisma.DoctorAvailabilityUncheckedUpdateManyWithoutDoctorNestedInput
   appointments?: Prisma.AppointmentUncheckedUpdateManyWithoutDoctorNestedInput
@@ -1878,6 +1932,7 @@ export type DoctorCreateWithoutTreatmentPlansInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
   user: Prisma.UserCreateNestedOneWithoutDoctorProfileInput
   availability?: Prisma.DoctorAvailabilityCreateNestedManyWithoutDoctorInput
@@ -1907,6 +1962,7 @@ export type DoctorUncheckedCreateWithoutTreatmentPlansInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
   availability?: Prisma.DoctorAvailabilityUncheckedCreateNestedManyWithoutDoctorInput
   appointments?: Prisma.AppointmentUncheckedCreateNestedManyWithoutDoctorInput
@@ -1950,6 +2006,7 @@ export type DoctorUpdateWithoutTreatmentPlansInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   user?: Prisma.UserUpdateOneRequiredWithoutDoctorProfileNestedInput
   availability?: Prisma.DoctorAvailabilityUpdateManyWithoutDoctorNestedInput
@@ -1979,6 +2036,7 @@ export type DoctorUncheckedUpdateWithoutTreatmentPlansInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   availability?: Prisma.DoctorAvailabilityUncheckedUpdateManyWithoutDoctorNestedInput
   appointments?: Prisma.AppointmentUncheckedUpdateManyWithoutDoctorNestedInput
@@ -2006,6 +2064,7 @@ export type DoctorCreateWithoutTreatmentPlanStepsInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
   user: Prisma.UserCreateNestedOneWithoutDoctorProfileInput
   availability?: Prisma.DoctorAvailabilityCreateNestedManyWithoutDoctorInput
@@ -2035,6 +2094,7 @@ export type DoctorUncheckedCreateWithoutTreatmentPlanStepsInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
   availability?: Prisma.DoctorAvailabilityUncheckedCreateNestedManyWithoutDoctorInput
   appointments?: Prisma.AppointmentUncheckedCreateNestedManyWithoutDoctorInput
@@ -2078,6 +2138,7 @@ export type DoctorUpdateWithoutTreatmentPlanStepsInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   user?: Prisma.UserUpdateOneRequiredWithoutDoctorProfileNestedInput
   availability?: Prisma.DoctorAvailabilityUpdateManyWithoutDoctorNestedInput
@@ -2107,6 +2168,7 @@ export type DoctorUncheckedUpdateWithoutTreatmentPlanStepsInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   availability?: Prisma.DoctorAvailabilityUncheckedUpdateManyWithoutDoctorNestedInput
   appointments?: Prisma.AppointmentUncheckedUpdateManyWithoutDoctorNestedInput
@@ -2134,6 +2196,7 @@ export type DoctorCreateWithoutClinicalCasesInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
   user: Prisma.UserCreateNestedOneWithoutDoctorProfileInput
   availability?: Prisma.DoctorAvailabilityCreateNestedManyWithoutDoctorInput
@@ -2163,6 +2226,7 @@ export type DoctorUncheckedCreateWithoutClinicalCasesInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
   availability?: Prisma.DoctorAvailabilityUncheckedCreateNestedManyWithoutDoctorInput
   appointments?: Prisma.AppointmentUncheckedCreateNestedManyWithoutDoctorInput
@@ -2206,6 +2270,7 @@ export type DoctorUpdateWithoutClinicalCasesInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   user?: Prisma.UserUpdateOneRequiredWithoutDoctorProfileNestedInput
   availability?: Prisma.DoctorAvailabilityUpdateManyWithoutDoctorNestedInput
@@ -2235,6 +2300,7 @@ export type DoctorUncheckedUpdateWithoutClinicalCasesInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   availability?: Prisma.DoctorAvailabilityUncheckedUpdateManyWithoutDoctorNestedInput
   appointments?: Prisma.AppointmentUncheckedUpdateManyWithoutDoctorNestedInput
@@ -2262,6 +2328,7 @@ export type DoctorCreateWithoutPrescriptionsInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
   user: Prisma.UserCreateNestedOneWithoutDoctorProfileInput
   availability?: Prisma.DoctorAvailabilityCreateNestedManyWithoutDoctorInput
@@ -2291,6 +2358,7 @@ export type DoctorUncheckedCreateWithoutPrescriptionsInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
   availability?: Prisma.DoctorAvailabilityUncheckedCreateNestedManyWithoutDoctorInput
   appointments?: Prisma.AppointmentUncheckedCreateNestedManyWithoutDoctorInput
@@ -2334,6 +2402,7 @@ export type DoctorUpdateWithoutPrescriptionsInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   user?: Prisma.UserUpdateOneRequiredWithoutDoctorProfileNestedInput
   availability?: Prisma.DoctorAvailabilityUpdateManyWithoutDoctorNestedInput
@@ -2363,6 +2432,7 @@ export type DoctorUncheckedUpdateWithoutPrescriptionsInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   availability?: Prisma.DoctorAvailabilityUncheckedUpdateManyWithoutDoctorNestedInput
   appointments?: Prisma.AppointmentUncheckedUpdateManyWithoutDoctorNestedInput
@@ -2390,6 +2460,7 @@ export type DoctorCreateWithoutReviewsInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
   user: Prisma.UserCreateNestedOneWithoutDoctorProfileInput
   availability?: Prisma.DoctorAvailabilityCreateNestedManyWithoutDoctorInput
@@ -2419,6 +2490,7 @@ export type DoctorUncheckedCreateWithoutReviewsInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
   availability?: Prisma.DoctorAvailabilityUncheckedCreateNestedManyWithoutDoctorInput
   appointments?: Prisma.AppointmentUncheckedCreateNestedManyWithoutDoctorInput
@@ -2462,6 +2534,7 @@ export type DoctorUpdateWithoutReviewsInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   user?: Prisma.UserUpdateOneRequiredWithoutDoctorProfileNestedInput
   availability?: Prisma.DoctorAvailabilityUpdateManyWithoutDoctorNestedInput
@@ -2491,6 +2564,7 @@ export type DoctorUncheckedUpdateWithoutReviewsInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   availability?: Prisma.DoctorAvailabilityUncheckedUpdateManyWithoutDoctorNestedInput
   appointments?: Prisma.AppointmentUncheckedUpdateManyWithoutDoctorNestedInput
@@ -2518,6 +2592,7 @@ export type DoctorCreateWithoutVideoConsultationsInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
   user: Prisma.UserCreateNestedOneWithoutDoctorProfileInput
   availability?: Prisma.DoctorAvailabilityCreateNestedManyWithoutDoctorInput
@@ -2547,6 +2622,7 @@ export type DoctorUncheckedCreateWithoutVideoConsultationsInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
   availability?: Prisma.DoctorAvailabilityUncheckedCreateNestedManyWithoutDoctorInput
   appointments?: Prisma.AppointmentUncheckedCreateNestedManyWithoutDoctorInput
@@ -2590,6 +2666,7 @@ export type DoctorUpdateWithoutVideoConsultationsInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   user?: Prisma.UserUpdateOneRequiredWithoutDoctorProfileNestedInput
   availability?: Prisma.DoctorAvailabilityUpdateManyWithoutDoctorNestedInput
@@ -2619,6 +2696,7 @@ export type DoctorUncheckedUpdateWithoutVideoConsultationsInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   availability?: Prisma.DoctorAvailabilityUncheckedUpdateManyWithoutDoctorNestedInput
   appointments?: Prisma.AppointmentUncheckedUpdateManyWithoutDoctorNestedInput
@@ -2646,6 +2724,7 @@ export type DoctorCreateWithoutPatientAiBriefsInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
   user: Prisma.UserCreateNestedOneWithoutDoctorProfileInput
   availability?: Prisma.DoctorAvailabilityCreateNestedManyWithoutDoctorInput
@@ -2675,6 +2754,7 @@ export type DoctorUncheckedCreateWithoutPatientAiBriefsInput = {
   workplace?: string | null
   yearsExperience?: number
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: Date | string
   availability?: Prisma.DoctorAvailabilityUncheckedCreateNestedManyWithoutDoctorInput
   appointments?: Prisma.AppointmentUncheckedCreateNestedManyWithoutDoctorInput
@@ -2718,6 +2798,7 @@ export type DoctorUpdateWithoutPatientAiBriefsInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   user?: Prisma.UserUpdateOneRequiredWithoutDoctorProfileNestedInput
   availability?: Prisma.DoctorAvailabilityUpdateManyWithoutDoctorNestedInput
@@ -2747,6 +2828,7 @@ export type DoctorUncheckedUpdateWithoutPatientAiBriefsInput = {
   workplace?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   yearsExperience?: Prisma.IntFieldUpdateOperationsInput | number
   isActive?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  acceptsVideoConsultation?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   availability?: Prisma.DoctorAvailabilityUncheckedUpdateManyWithoutDoctorNestedInput
   appointments?: Prisma.AppointmentUncheckedUpdateManyWithoutDoctorNestedInput
@@ -2923,6 +3005,7 @@ export type DoctorSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs =
   workplace?: boolean
   yearsExperience?: boolean
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: boolean
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   availability?: boolean | Prisma.Doctor$availabilityArgs<ExtArgs>
@@ -2954,6 +3037,7 @@ export type DoctorSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extens
   workplace?: boolean
   yearsExperience?: boolean
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: boolean
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["doctor"]>
@@ -2970,6 +3054,7 @@ export type DoctorSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extens
   workplace?: boolean
   yearsExperience?: boolean
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: boolean
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["doctor"]>
@@ -2986,10 +3071,11 @@ export type DoctorSelectScalar = {
   workplace?: boolean
   yearsExperience?: boolean
   isActive?: boolean
+  acceptsVideoConsultation?: boolean
   createdAt?: boolean
 }
 
-export type DoctorOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "doctorCode" | "specialization" | "licenseNumber" | "avatarUrl" | "bio" | "position" | "workplace" | "yearsExperience" | "isActive" | "createdAt", ExtArgs["result"]["doctor"]>
+export type DoctorOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "doctorCode" | "specialization" | "licenseNumber" | "avatarUrl" | "bio" | "position" | "workplace" | "yearsExperience" | "isActive" | "acceptsVideoConsultation" | "createdAt", ExtArgs["result"]["doctor"]>
 export type DoctorInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   availability?: boolean | Prisma.Doctor$availabilityArgs<ExtArgs>
@@ -3046,6 +3132,10 @@ export type $DoctorPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs
     workplace: string | null
     yearsExperience: number
     isActive: boolean
+    /**
+     * Bác sĩ có nhận tư vấn video trực tuyến hay không (admin bật/tắt)
+     */
+    acceptsVideoConsultation: boolean
     createdAt: Date
   }, ExtArgs["result"]["doctor"]>
   composites: {}
@@ -3496,6 +3586,7 @@ export interface DoctorFieldRefs {
   readonly workplace: Prisma.FieldRef<"Doctor", 'String'>
   readonly yearsExperience: Prisma.FieldRef<"Doctor", 'Int'>
   readonly isActive: Prisma.FieldRef<"Doctor", 'Boolean'>
+  readonly acceptsVideoConsultation: Prisma.FieldRef<"Doctor", 'Boolean'>
   readonly createdAt: Prisma.FieldRef<"Doctor", 'DateTime'>
 }
     
