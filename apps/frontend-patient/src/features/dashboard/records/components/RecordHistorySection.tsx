@@ -36,36 +36,40 @@ const relationshipLabels: Record<string, string> = {
   OTHER: "Người thân",
 };
 
-const planStatusLabels: Record<string, string> = {
-  PLANNED: "Đã lên kế hoạch",
-  IN_PROGRESS: "Đang điều trị",
-  COMPLETED: "Hoàn thành",
-  CANCELLED: "Đã hủy",
+type BadgeTone = "blue" | "green" | "slate" | "rose" | "amber";
+
+const planStatusBadges: Record<string, { label: string; tone: BadgeTone }> = {
+  PLANNED: { label: "Đã lên kế hoạch", tone: "slate" },
+  IN_PROGRESS: { label: "Đang điều trị", tone: "blue" },
+  COMPLETED: { label: "Hoàn thành", tone: "green" },
+  CANCELLED: { label: "Đã hủy", tone: "rose" },
+};
+
+const badgeToneClasses: Record<BadgeTone, string> = {
+  blue: "bg-blue-50 text-[#0058bc] border-blue-200/70",
+  green: "bg-emerald-50 text-emerald-700 border-emerald-200/70",
+  slate: "bg-slate-100 text-slate-600 border-slate-200",
+  rose: "bg-rose-50 text-rose-700 border-rose-200/70",
+  amber: "bg-amber-50 text-amber-700 border-amber-200/70",
 };
 
 type MedicalVisitRecord = PatientRecordsResponse["medicalRecords"][number];
 
+type EpisodeDisplay = {
+  title: string;
+  date: string;
+  doctor: string;
+  category: string;
+  /** Nhãn ngắn hiển thị dạng badge. */
+  statusLabel: string;
+  statusTone: BadgeTone;
+  /** Dòng mô tả phụ (chẩn đoán), có thể dài nên sẽ bị cắt gọn. */
+  summary: string | null;
+};
+
 type UnifiedRecordItem =
-  | {
-      type: "plan";
-      id: string;
-      treatment: TreatmentRecordView;
-      title: string;
-      date: string;
-      doctor: string;
-      category: string;
-      statusLabel: string;
-    }
-  | {
-      type: "visit";
-      id: string;
-      record: MedicalVisitRecord;
-      title: string;
-      date: string;
-      doctor: string;
-      category: string;
-      statusLabel: string;
-    };
+  | ({ type: "plan"; id: string; treatment: TreatmentRecordView } & EpisodeDisplay)
+  | ({ type: "visit"; id: string; record: MedicalVisitRecord } & EpisodeDisplay);
 
 type RecordGroupView = RecordGroup<UnifiedRecordItem, UnifiedRecordItem>;
 
@@ -112,6 +116,7 @@ export function RecordHistorySection({
     const planInputs = treatments.map((t) => {
       const raw = planById.get(t.id);
       const title = cleanRecordTitle(t.title, t.category);
+      const badge = (raw && planStatusBadges[raw.status]) || { label: "Phác đồ", tone: "blue" as const };
       const item: UnifiedRecordItem = {
         type: "plan",
         id: `plan:${t.id}`,
@@ -120,7 +125,9 @@ export function RecordHistorySection({
         date: t.date,
         doctor: t.doctor,
         category: t.category || detectTreatmentCategory(t.title),
-        statusLabel: (raw && planStatusLabels[raw.status]) || (t.active ? "Đang điều trị" : "Phác đồ"),
+        statusLabel: badge.label,
+        statusTone: badge.tone,
+        summary: t.tooth && t.tooth !== "Theo chỉ định" ? `Răng ${t.tooth}` : null,
       };
       const serviceAliases = [
         ...(raw?.steps ?? []).flatMap((step) => step.appointments.map((appointment) => appointment.service)),
@@ -152,7 +159,9 @@ export function RecordHistorySection({
         date: formatShortDate(r.createdAt),
         doctor: r.doctor || "Bác sĩ phụ trách",
         category: r.service || detectTreatmentCategory(r.diagnosis || ""),
-        statusLabel: r.diagnosis?.trim() ? title : "Khám lẻ",
+        statusLabel: "Khám lẻ",
+        statusTone: "amber",
+        summary: r.diagnosis?.trim() || r.chiefComplaint?.trim() || null,
       };
       return {
         id: item.id,
@@ -173,11 +182,6 @@ export function RecordHistorySection({
   const activeRecord = activeGroup
     ? (episodeOf(activeGroup, selectedEpisodeId) ?? activeGroup.episodes[0]?.payload ?? null)
     : null;
-
-  const formatEpisodeOption = (item: UnifiedRecordItem, sortDate: string | null) =>
-    [sortDate ? formatShortDate(sortDate) : "Chưa có ngày", item.statusLabel, item.doctor]
-      .filter(Boolean)
-      .join(" · ");
 
   return (
     <div className="space-y-8 animate-in fade-in duration-300">
@@ -279,29 +283,55 @@ export function RecordHistorySection({
 
                   {activeGroup && activeGroup.episodes.length > 1 && (
                     <div className="space-y-2.5">
-                      <label htmlFor="record-episode" className="text-xs font-black uppercase tracking-wider text-slate-500 flex items-center gap-1.5 px-0.5">
+                      <p id="record-episode-label" className="text-xs font-black uppercase tracking-wider text-slate-500 flex items-center gap-1.5 px-0.5">
                         <DashboardIcon name="calendar" className="h-3.5 w-3.5 text-[#0058bc]" />
                         Lần Điều Trị ({activeGroup.episodes.length}):
-                      </label>
-                      <div className="relative">
-                        <select
-                          id="record-episode"
-                          value={activeRecord?.id ?? ""}
-                          onChange={(event) => setSelectedEpisodeId(event.target.value)}
-                          className="w-full appearance-none rounded-xl border border-slate-200/90 bg-white pl-3.5 pr-10 py-2.5 text-sm font-semibold text-slate-800 shadow-xs outline-none transition hover:border-blue-300 focus:border-[#0058bc] focus:ring-2 focus:ring-blue-100 cursor-pointer"
-                        >
-                          {activeGroup.episodes.map((episode, index) => (
-                            <option key={episode.id} value={episode.id}>
-                              {formatEpisodeOption(episode.payload, episode.sortDate)}
-                              {index === 0 ? " (mới nhất)" : ""}
-                            </option>
-                          ))}
-                        </select>
-                        <div className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400">
-                          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2">
-                            <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-                          </svg>
-                        </div>
+                      </p>
+                      <div
+                        role="radiogroup"
+                        aria-labelledby="record-episode-label"
+                        className="space-y-2 max-h-[360px] overflow-y-auto pr-0.5"
+                      >
+                        {activeGroup.episodes.map((episode, index) => {
+                          const item = episode.payload;
+                          const selected = item.id === activeRecord?.id;
+                          return (
+                            <button
+                              key={episode.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={selected}
+                              onClick={() => setSelectedEpisodeId(episode.id)}
+                              className={`w-full rounded-xl border px-3.5 py-3 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-200 cursor-pointer ${
+                                selected
+                                  ? "border-[#0058bc] bg-blue-50/70 shadow-sm"
+                                  : "border-slate-200/90 bg-white hover:border-blue-300"
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className={`text-sm font-black ${selected ? "text-[#07366f]" : "text-slate-800"}`}>
+                                  {episode.sortDate ? formatShortDate(episode.sortDate) : "Chưa có ngày"}
+                                </span>
+                                <div className="flex shrink-0 items-center gap-1.5">
+                                  {index === 0 && (
+                                    <span className="text-[10px] font-bold text-slate-400">Mới nhất</span>
+                                  )}
+                                  <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${badgeToneClasses[item.statusTone]}`}>
+                                    {item.statusLabel}
+                                  </span>
+                                </div>
+                              </div>
+                              {item.summary && (
+                                <p className="mt-1 line-clamp-2 text-xs text-slate-600" title={item.summary}>
+                                  {item.summary}
+                                </p>
+                              )}
+                              <p className="mt-1 truncate text-[11px] font-medium text-slate-400" title={item.doctor}>
+                                {item.doctor}
+                              </p>
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
                   )}
