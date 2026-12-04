@@ -14,7 +14,6 @@ describe('AuthService login không để lộ trạng thái tài khoản', () =>
 
   function createService(user: Record<string, unknown> | null) {
     const userService = { findByEmail: jest.fn().mockResolvedValue(user) };
-    const captcha = { verify: jest.fn().mockResolvedValue(undefined) };
     const service = new AuthService(
       userService as never,
       {} as never,
@@ -22,7 +21,6 @@ describe('AuthService login không để lộ trạng thái tài khoản', () =>
       {} as never,
       {} as never,
       {} as never,
-      captcha as never,
     );
     const createSession = jest
       .spyOn(

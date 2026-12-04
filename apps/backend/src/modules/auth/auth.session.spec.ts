@@ -39,7 +39,6 @@ describe('AuthService multi-session refresh tokens', () => {
       config as never,
       prisma as never,
       {} as never,
-      {} as never,
     );
     jest.spyOn(service, 'me').mockResolvedValue({ id: 'user-1' } as never);
 
@@ -108,7 +107,6 @@ describe('AuthService multi-session refresh tokens', () => {
       redis as never,
       config as never,
       prisma as never,
-      {} as never,
       {} as never,
     );
     jest.spyOn(service, 'me').mockResolvedValue({ id: 'user-1' } as never);

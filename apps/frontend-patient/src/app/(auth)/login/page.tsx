@@ -3,10 +3,9 @@
 import { AxiosError } from "axios";
 import { useRouter } from "next/navigation";
 import type { FormEvent } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { apiLogin, apiLoginWithGoogle } from "@/features/auth/api";
 import { LoginForm } from "@/features/auth";
-import type { CaptchaHandle } from "@/features/auth/login/CaptchaWidget";
 import { login, useAppDispatch, useAppSelector } from "@/providers";
 
 const authErrorMessages: Record<string, string> = {
@@ -21,19 +20,7 @@ const authErrorMessages: Record<string, string> = {
     "Tài khoản của bạn đang bị khóa hoặc ngừng hoạt động.",
   "auth.email_not_verified":
     "Email chưa được xác thực. Vui lòng kiểm tra OTP trong email.",
-  "auth.captcha_required": "Vui lòng hoàn thành CAPTCHA trước khi đăng nhập.",
-  "auth.captcha_invalid": "CAPTCHA không hợp lệ hoặc đã hết hạn. Vui lòng thử lại.",
-  "auth.captcha_unavailable": "Chưa thể xác minh CAPTCHA. Vui lòng thử lại sau.",
-  "auth.captcha_puzzle_required": "Vui lòng giải câu đố xác minh bên dưới rồi đăng nhập lại.",
 };
-
-function getErrorCode(error: unknown) {
-  if (error instanceof AxiosError) {
-    const message = error.response?.data?.message;
-    if (typeof message === "string") return message;
-  }
-  return null;
-}
 
 function getErrorMessage(error: unknown) {
   if (error instanceof AxiosError) {
@@ -89,8 +76,6 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [googleSubmitting, setGoogleSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const captchaRef = useRef<CaptchaHandle>(null);
-  const captchaEnabled = Boolean(process.env.NEXT_PUBLIC_WAU_CAPTCHA_SITE_KEY);
   const { isAuthenticated, accessToken, isHydrated } = useAppSelector(
     (state) => state.login,
   );
@@ -192,15 +177,12 @@ export default function LoginPage() {
     setError(null);
 
     try {
-      const captchaToken = captchaEnabled ? await captchaRef.current?.verify() : undefined;
-      if (captchaEnabled && !captchaToken) return;
-      const response = await apiLogin({ ...credentials, captchaToken: captchaToken ?? undefined });
+      const response = await apiLogin(credentials);
       const session = response.data;
       const roles = session.user.roles ?? [];
 
       if (!roles.includes("PATIENT")) {
         setError("Tài khoản này không phải tài khoản bệnh nhân.");
-        captchaRef.current?.refresh();
         return;
       }
 
@@ -214,11 +196,6 @@ export default function LoginPage() {
       router.replace(redirectPath);
     } catch (loginError) {
       setError(getErrorMessage(loginError));
-      if (getErrorCode(loginError) === "auth.captcha_puzzle_required") {
-        captchaRef.current?.requirePuzzle();
-      } else {
-        captchaRef.current?.refresh();
-      }
     } finally {
       setSubmitting(false);
     }
@@ -233,7 +210,6 @@ export default function LoginPage() {
       onTogglePassword={() => setPasswordVisible((current) => !current)}
       onSubmit={handleSubmit}
       onGoogleClick={handleGoogleClick}
-      captchaRef={captchaRef}
     />
   );
 }

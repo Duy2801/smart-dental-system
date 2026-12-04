@@ -2,11 +2,10 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import type { FormEventHandler, Ref } from "react";
+import type { FormEventHandler } from "react";
 import { FormField } from "../common/FormField";
 import { PrimaryButton } from "../common/PrimaryButton";
 import { useClinicConfigQuery } from "@/features/dashboard/home/hooks/useHomeQueries";
-import { CaptchaWidget, type CaptchaHandle } from "./CaptchaWidget";
 
 // Tài khoản test chỉ điền sẵn khi chạy dev (next dev), bản build production để trống
 const IS_DEV = process.env.NODE_ENV === "development";
@@ -21,7 +20,6 @@ type LoginFormProps = {
   onSubmit: FormEventHandler<HTMLFormElement>;
   onGoogleClick?: () => void;
   googleSubmitting?: boolean;
-  captchaRef: Ref<CaptchaHandle>;
 };
 
 export function LoginForm({
@@ -32,7 +30,6 @@ export function LoginForm({
   onSubmit,
   onGoogleClick,
   googleSubmitting,
-  captchaRef,
 }: LoginFormProps) {
   const { data: clinic } = useClinicConfigQuery();
   const logoSrc = clinic?.logoUrl?.trim() ? clinic.logoUrl : "/clinic-logo.png";
@@ -92,11 +89,6 @@ export function LoginForm({
               Quên mật khẩu?
             </Link>
           }
-        />
-
-        <CaptchaWidget
-          ref={captchaRef}
-          siteKey={process.env.NEXT_PUBLIC_WAU_CAPTCHA_SITE_KEY}
         />
 
         {error && (

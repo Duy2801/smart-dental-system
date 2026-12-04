@@ -9,10 +9,6 @@ const messages: Record<string, string> = {
   'auth.google_invalid_token': 'Xác thực tài khoản Google không thành công',
   'auth.google_email_not_verified': 'Email Google chưa được xác minh',
   'auth.google_token_required': 'Ứng dụng chưa nhận được token Google',
-  'auth.captcha_required': 'Vui lòng xác minh CAPTCHA trước khi đăng nhập',
-  'auth.captcha_invalid': 'CAPTCHA không hợp lệ hoặc đã hết hạn. Vui lòng thử lại',
-  'auth.captcha_unavailable': 'Chưa thể xác minh CAPTCHA. Vui lòng thử lại sau',
-  'auth.captcha_puzzle_required': 'Vui lòng giải câu đố xác minh bên dưới rồi đăng nhập lại',
   'otp.expired_or_invalid': 'Mã OTP đã hết hạn hoặc không hợp lệ',
   'otp.incorrect': 'Mã OTP không chính xác',
   'common.too_many_requests': 'Bạn thao tác quá nhiều lần, vui lòng thử lại sau ít phút',
@@ -20,7 +16,7 @@ const messages: Record<string, string> = {
   'otp.too_many_requests': 'Bạn đã yêu cầu quá nhiều mã OTP',
 };
 
-/** Mã lỗi thô backend trả về, ví dụ 'auth.captcha_puzzle_required' */
+/** Mã lỗi thô backend trả về, ví dụ 'otp.too_many_attempts' */
 export const getAuthErrorCode = (error: unknown): string | null => {
   if (!axios.isAxiosError(error)) return null;
   const response = error.response?.data as { message?: string | string[] } | undefined;

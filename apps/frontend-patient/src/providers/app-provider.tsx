@@ -44,10 +44,9 @@ function AuthHydrator({ queryClient }: { queryClient: QueryClient }) {
     // thì vẫn nạp như bình thường: trước đây bỏ qua bước này khiến store coi như đã
     // đăng xuất và xoá luôn phiên đã lưu khi người dùng chỉ mở lại trang /login.
     if (
-      window.location.pathname === "/captcha/mobile" ||
-      (!storedSession &&
-        (window.location.pathname.startsWith("/auth") ||
-          window.location.pathname === "/login"))
+      !storedSession &&
+      (window.location.pathname.startsWith("/auth") ||
+        window.location.pathname === "/login")
     ) {
       store.dispatch(finishHydration());
       return;

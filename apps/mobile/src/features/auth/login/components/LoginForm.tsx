@@ -1,6 +1,6 @@
 import { useNavigation } from '@react-navigation/native';
-import { useMutation, useQuery } from '@tanstack/react-query';
-import React, { useEffect, useRef, useState } from 'react';
+import { useMutation } from '@tanstack/react-query';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -19,11 +19,9 @@ import { SCREEN_NAME } from '~src/constants/screenName';
 import { setSession } from '~src/reducers/loginReducer';
 import { AppDispatch } from '~src/reducers/store';
 import { getHomeRoute } from '~src/routes/roleRoutes';
-import { apiLogin, apiLoginCaptchaConfig, apiLoginWithGoogle } from '../../api';
-import { getAuthErrorCode, getAuthErrorMessage } from '../../authError';
+import { apiLogin, apiLoginWithGoogle } from '../../api';
+import { getAuthErrorMessage } from '../../authError';
 import AuthBrandBadge from '../../components/AuthBrandBadge';
-import NativeCaptcha, { type CaptchaHandle } from '../../components/NativeCaptcha';
-import { getCaptchaOrigin, WAU_CAPTCHA_SITE_KEY } from '../../captcha/captchaConfig';
 import AuthTextField from '../../components/AuthTextField';
 import {
   configureGoogleSignIn,
@@ -69,14 +67,6 @@ const LoginForm = ({
     Partial<Record<'email' | 'password', string>>
   >({});
   const [formError, setFormError] = useState('');
-  const [captchaSubmitting, setCaptchaSubmitting] = useState(false);
-  const captchaRef = useRef<CaptchaHandle>(null);
-  const captchaConfig = useQuery({
-    queryKey: ['auth', 'captcha-config'],
-    queryFn: apiLoginCaptchaConfig,
-    enabled: role === 'PATIENT',
-    staleTime: 60_000,
-  });
   const loginMutation = useMutation({ mutationFn: apiLogin });
   const googleLoginMutation = useMutation({ mutationFn: apiLoginWithGoogle });
   const isDoctor = role === 'DOCTOR';
@@ -84,36 +74,6 @@ const LoginForm = ({
   useEffect(() => {
     configureGoogleSignIn();
   }, []);
-
-  // Hiện CAPTCHA khi có site key, trừ khi backend báo rõ đã tắt CAPTCHA.
-  // Không phụ thuộc việc gọi được API cấu hình: token thừa không ảnh hưởng gì nếu backend tắt CAPTCHA.
-  const captchaDisabledByBackend = captchaConfig.data?.enabled === false;
-  const showCaptcha = role === 'PATIENT' && Boolean(WAU_CAPTCHA_SITE_KEY) && !captchaDisabledByBackend;
-  const captchaOrigin = getCaptchaOrigin(captchaConfig.data?.mobileUrl);
-
-  const verifyCaptcha = async (): Promise<string | null | undefined> => {
-    if (role !== 'PATIENT' || captchaDisabledByBackend) return undefined;
-    if (!WAU_CAPTCHA_SITE_KEY) {
-      if (captchaConfig.data?.enabled) {
-        setFormError('Ứng dụng chưa cấu hình NEXT_PUBLIC_WAU_CAPTCHA_SITE_KEY.');
-        return null;
-      }
-      return undefined;
-    }
-    if (!captchaRef.current) {
-      setFormError('CAPTCHA đang tải. Vui lòng thử lại.');
-      return null;
-    }
-
-    setCaptchaSubmitting(true);
-    try {
-      // Lỗi CAPTCHA đã hiện ngay trong ô CAPTCHA, không lặp lại ở dưới form
-      const result = await captchaRef.current.verify();
-      return result.token;
-    } finally {
-      setCaptchaSubmitting(false);
-    }
-  };
 
   /** Trả về false nếu tài khoản không đúng vai trò của màn hình đăng nhập */
   const completeLogin = async (session: Awaited<ReturnType<typeof apiLogin>>) => {
@@ -141,29 +101,14 @@ const LoginForm = ({
     setFormError('');
     if (Object.keys(fieldErrors).length) return;
 
-    let captchaToken: string | undefined;
     try {
-      const verifiedToken = await verifyCaptcha();
-      if (verifiedToken === null) return;
-      captchaToken = verifiedToken;
       const session = await loginMutation.mutateAsync({
         email: normalizeEmail(email),
         password,
-        captchaToken,
       });
-      const loggedIn = await completeLogin(session);
-      // Token đã được backend dùng: tải ảnh mã mới cho lần thử sau
-      if (!loggedIn && captchaToken) captchaRef.current?.refresh();
+      await completeLogin(session);
     } catch (error) {
       setFormError(getAuthErrorMessage(error));
-      // Token CAPTCHA chỉ dùng một lần: xác minh lại (hoặc chuyển sang câu đố) cho lần thử sau
-      if (captchaToken) {
-        if (getAuthErrorCode(error) === 'auth.captcha_puzzle_required') {
-          captchaRef.current?.requirePuzzle();
-        } else {
-          captchaRef.current?.refresh();
-        }
-      }
     }
   };
 
@@ -187,7 +132,7 @@ const LoginForm = ({
     }
   };
 
-  const isSubmitting = captchaSubmitting || loginMutation.isPending || googleLoginMutation.isPending;
+  const isSubmitting = loginMutation.isPending || googleLoginMutation.isPending;
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -276,22 +221,6 @@ const LoginForm = ({
                 returnKeyType="done"
                 value={password}
               />
-
-              {showCaptcha ? (
-                <NativeCaptcha ref={captchaRef} siteKey={WAU_CAPTCHA_SITE_KEY} origin={captchaOrigin} />
-              ) : null}
-
-              {role === 'PATIENT' && !WAU_CAPTCHA_SITE_KEY && captchaConfig.isError && (
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  onPress={() => void captchaConfig.refetch()}
-                  style={styles.captchaButton}
-                >
-                  <Text style={styles.captchaButtonText}>
-                    Tải lại cấu hình CAPTCHA
-                  </Text>
-                </TouchableOpacity>
-              )}
 
               {!!formError && <Text style={styles.formError}>{formError}</Text>}
 
@@ -434,16 +363,6 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     textAlign: 'center',
   },
-  captchaButton: {
-    alignItems: 'center',
-    backgroundColor: '#EFF6FF',
-    borderColor: '#BFDBFE',
-    borderRadius: 11,
-    borderWidth: 1,
-    justifyContent: 'center',
-    minHeight: 48,
-  },
-  captchaButtonText: { color: '#0758A8', fontSize: 14, fontWeight: '700' },
   primaryButton: {
     alignItems: 'center',
     borderRadius: 11,
