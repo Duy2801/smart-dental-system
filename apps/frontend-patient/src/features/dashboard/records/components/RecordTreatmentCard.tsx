@@ -281,8 +281,12 @@ export function RecordTreatmentCard({
         title: treatment.title,
         description: treatment.description || "Khám lâm sàng, chẩn đoán và điều trị theo phác đồ chỉ định.",
         status: "completed" as const,
+        estimatedCost: treatment.totalCost || treatment.paidAmount || 0,
+        serviceCost: treatment.totalCost || treatment.paidAmount || 0,
         paidAmount: treatment.paidAmount || 0,
-        paymentStatusLabel: treatment.paymentStatusLabel || "Thanh toán đủ",
+        paymentState: treatment.paymentState ?? "UNPAID",
+        paymentStatusLabel: treatment.paymentStatusLabel || "Chưa thanh toán",
+        invoiceCode: null,
         prescriptions: treatment.prescriptions || [],
         richPrescriptions: allRichPrescriptions,
         careInstructions: treatment.careInstructions || ["Tuân thủ hướng dẫn và dặn dò của bác sĩ."],
@@ -822,10 +826,26 @@ export function RecordTreatmentCard({
                   <div className="bg-white p-3.5 rounded-xl border border-slate-200 space-y-1">
                     <strong className="text-slate-900 block font-bold">Chi phí dịch vụ bước này:</strong>
                     <p className="text-base font-black font-mono text-[#1996e0]">
-                      {formatMoney(selectedStep.paidAmount)}
+                      {formatMoney(selectedStep.serviceCost)}
                     </p>
                     <p className="text-[11px] text-slate-500">
-                      Trạng thái thanh toán: <strong className="text-emerald-600">Đã quyết toán</strong>
+                      Trạng thái thanh toán:{" "}
+                      <strong
+                        className={
+                          selectedStep.paymentState === "PAID" ||
+                          selectedStep.paymentState === "WAIVED"
+                            ? "text-emerald-600"
+                            : "text-amber-600"
+                        }
+                      >
+                        {selectedStep.paymentStatusLabel}
+                      </strong>
+                      {selectedStep.paymentState === "PARTIALLY_PAID" &&
+                      selectedStep.paidAmount > 0 ? (
+                        <span className="ml-1 text-slate-500">
+                          (Đã trả {formatMoney(selectedStep.paidAmount)})
+                        </span>
+                      ) : null}
                     </p>
                   </div>
                 </div>
@@ -1178,9 +1198,13 @@ export function RecordTreatmentCard({
           {/* Inline Invoices List */}
           <div className="space-y-6">
             {visibleSteps.map((step, index) => {
-              const amount = step.paidAmount || (index === 0 ? 1500000 : 5000000);
-              const isPaid = step.status === "completed" || step.paidAmount > 0;
-              const invoiceCode = `HD-DT-${step.id.slice(0, 8).toUpperCase()}`;
+              const amount = step.serviceCost;
+              const isPaid =
+                step.paymentState === "PAID" || step.paymentState === "WAIVED";
+              const isPartial = step.paymentState === "PARTIALLY_PAID";
+              const invoiceCode =
+                step.invoiceCode ||
+                `HD-DT-${step.id.slice(0, 8).toUpperCase()}`;
               const formattedAmount = new Intl.NumberFormat("vi-VN").format(amount);
 
               return (
@@ -1210,7 +1234,13 @@ export function RecordTreatmentCard({
                         : "bg-amber-50 text-amber-700 border border-amber-200"
                         }`}
                     >
-                      {isPaid ? "✓ Đã Thanh Toán 100%" : "⏳ Chưa Thanh Toán"}
+                      {isPaid
+                        ? step.paymentState === "WAIVED"
+                          ? "✓ Miễn Phí"
+                          : "✓ Đã Thanh Toán"
+                        : isPartial
+                          ? `⏳ Thanh Toán Một Phần (${formatMoney(step.paidAmount)})`
+                          : "⏳ Chưa Thanh Toán"}
                     </span>
                   </div>
 

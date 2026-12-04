@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { PatientConsultationItem } from "../types";
 
 interface ConsultationDetailModalProps {
@@ -50,17 +50,27 @@ export function ConsultationDetailModal({
     minute: "2-digit",
   }).format(new Date(consultation.createdAt));
 
-  const durationMs = (consultation.durationMinutes || 30) * 60 * 1000;
-  const isPast = Date.now() > dateObj.getTime() + durationMs;
+  const [now, setNow] = useState(() => Date.now());
 
-  const isCancelled = consultation.status === "CANCELLED";
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const durationMs = (consultation.durationMinutes || 30) * 60 * 1000;
+  const isPast = now > dateObj.getTime() + durationMs;
+
+  const isExpired = consultation.status === "EXPIRED";
+  const isCancelled = consultation.status === "CANCELLED" || isExpired;
   const isCompleted = consultation.status === "COMPLETED";
   const isInProgress = consultation.status === "IN_PROGRESS";
   const isScheduled = consultation.status === "SCHEDULED";
+  const isDoctorMissed = consultation.status === "DOCTOR_MISSED";
   const isWithinTimeWindow =
-    Date.now() >= dateObj.getTime() - 15 * 60 * 1000 &&
-    Date.now() <= dateObj.getTime() + durationMs + 30 * 60 * 1000;
-  const canCancelOrRefund = !isCancelled && !isCompleted && !isPast;
+    now >= dateObj.getTime() - 15 * 60 * 1000 &&
+    now <= dateObj.getTime() + durationMs + 30 * 60 * 1000;
+  const canCancelOrRefund =
+    !isCancelled && !isCompleted && !isDoctorMissed && !isPast;
 
   const refund = consultation.refundRequest;
 
@@ -73,7 +83,9 @@ export function ConsultationDetailModal({
             <div className="flex items-center gap-2">
               <span
                 className={`w-2.5 h-2.5 rounded-full ${
-                  isCancelled
+                  isDoctorMissed
+                    ? "bg-amber-500"
+                    : isCancelled
                     ? "bg-rose-500"
                     : isCompleted
                     ? "bg-slate-400"
@@ -84,7 +96,9 @@ export function ConsultationDetailModal({
               />
               <span
                 className={`text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${
-                  isCancelled
+                  isDoctorMissed
+                    ? "bg-amber-50 text-amber-800 border-amber-200"
+                    : isCancelled
                     ? "bg-rose-50 text-rose-700 border-rose-200"
                     : isCompleted
                     ? "bg-slate-100 text-slate-700 border-slate-200"
@@ -93,7 +107,11 @@ export function ConsultationDetailModal({
                     : "bg-blue-50 text-blue-700 border-blue-200"
                 }`}
               >
-                {isCancelled
+                {isDoctorMissed
+                  ? "Bác Sĩ Vắng Mặt"
+                  : isExpired
+                  ? "Đã Hết Hạn"
+                  : isCancelled
                   ? "Đã Hủy Lịch"
                   : isCompleted
                   ? "Đã Hoàn Thành"

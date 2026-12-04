@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import axios from "axios";
@@ -26,6 +26,10 @@ import apiClient from "@/src/lib/api/client";
 import { cn } from "@/src/lib/utils/cn";
 import { useAppDialog } from "@/src/providers/app-dialog-provider";
 import { getDoctorInfoFromCookie } from "@/src/lib/doctor/session";
+import {
+  useConsultationSocket,
+  type ConsultationSocketPayload,
+} from "@/src/hooks/use-consultation-socket";
 
 function buildDoctorJitsiUrl(rawUrl: string, doctorFullName?: string | null) {
   let base = rawUrl.split("#")[0];
@@ -175,37 +179,79 @@ export default function ConsultationRoomPage() {
     setDoctorName(info.fullName || info.doctorName || "Huỳnh Mai Chi");
   }, []);
 
-  const load = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await apiClient.get<ConsultationDetail>(
-        `/video-consultations/${id}`,
-      );
-      setDetail(res.data);
-      setNotes(res.data.notes ?? "");
-      setSavedNotes(res.data.notes ?? "");
-      if (res.data.status === "IN_PROGRESS" && res.data.meetingUrl) {
-        setInCall(true);
-        setCallStartedAt((prev) => prev ?? Date.now());
-      } else {
-        setInCall(false);
-        setCallStartedAt(null);
+  const load = useCallback(
+    async (options?: { silent?: boolean }) => {
+      if (!options?.silent) {
+        setLoading(true);
+        setError(null);
       }
-    } catch (err) {
-      setError(apiErrorMessage(err, "Không thể tải buổi tư vấn."));
-    } finally {
-      setLoading(false);
-    }
-  };
+      try {
+        const res = await apiClient.get<ConsultationDetail>(
+          `/video-consultations/${id}`,
+        );
+        setDetail(res.data);
+        setNotes(res.data.notes ?? "");
+        setSavedNotes(res.data.notes ?? "");
+        if (res.data.status === "IN_PROGRESS" && res.data.meetingUrl) {
+          setInCall(true);
+          setCallStartedAt((prev) => prev ?? Date.now());
+        } else {
+          setInCall(false);
+          setCallStartedAt(null);
+        }
+      } catch (err) {
+        if (!options?.silent) {
+          setError(apiErrorMessage(err, "Không thể tải buổi tư vấn."));
+        }
+      } finally {
+        if (!options?.silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [id],
+  );
 
   useEffect(() => {
     if (id) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      load();
+      void load();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
+  }, [id, load]);
+
+  const handleSocketConsultationUpdated = useCallback(
+    (payload: ConsultationSocketPayload) => {
+      if (payload.id && payload.id !== id) return;
+      if (payload.status) {
+        const nextStatus = payload.status;
+        const isTerminal =
+          nextStatus === "COMPLETED" ||
+          nextStatus === "CANCELLED" ||
+          nextStatus === "EXPIRED" ||
+          nextStatus === "DOCTOR_MISSED";
+        setDetail((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: nextStatus,
+                ...(isTerminal ? { meetingUrl: null, roomPin: null } : {}),
+                ...(payload.scheduledAt
+                  ? { scheduledAt: payload.scheduledAt }
+                  : {}),
+              }
+            : prev,
+        );
+        if (isTerminal) {
+          setInCall(false);
+          setCallStartedAt(null);
+        }
+      }
+      void load({ silent: true });
+    },
+    [id, load],
+  );
+
+  useConsultationSocket(handleSocketConsultationUpdated, Boolean(id));
 
   useEffect(() => {
     if (!inCall) return;
@@ -292,7 +338,12 @@ export default function ConsultationRoomPage() {
       await apiClient.patch(`/video-consultations/${id}/complete`);
       setInCall(false);
       setCallStartedAt(null);
-      await load();
+      setDetail((prev) =>
+        prev
+          ? { ...prev, status: "COMPLETED", meetingUrl: null, roomPin: null }
+          : prev,
+      );
+      void load({ silent: true });
       setToast({
         message: "Đã hoàn thành buổi tư vấn thành công.",
         type: "success",
@@ -326,7 +377,12 @@ export default function ConsultationRoomPage() {
       await apiClient.patch(`/video-consultations/${id}/cancel`);
       setInCall(false);
       setCallStartedAt(null);
-      await load();
+      setDetail((prev) =>
+        prev
+          ? { ...prev, status: "CANCELLED", meetingUrl: null, roomPin: null }
+          : prev,
+      );
+      void load({ silent: true });
       setToast({
         message: "Đã hủy buổi tư vấn thành công.",
         type: "success",
@@ -419,7 +475,7 @@ export default function ConsultationRoomPage() {
           </div>
           <button
             type="button"
-            onClick={load}
+            onClick={() => void load()}
             className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 cursor-pointer"
           >
             Thử lại

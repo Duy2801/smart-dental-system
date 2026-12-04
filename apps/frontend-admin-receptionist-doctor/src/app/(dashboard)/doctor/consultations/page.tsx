@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import axios from "axios";
 import {
@@ -25,6 +25,10 @@ import {
 import apiClient from "@/src/lib/api/client";
 import { cn } from "@/src/lib/utils/cn";
 import { useAppDialog } from "@/src/providers/app-dialog-provider";
+import {
+  useConsultationSocket,
+  type ConsultationSocketPayload,
+} from "@/src/hooks/use-consultation-socket";
 
 type ConsultStatus =
   | "PENDING_PAYMENT"
@@ -211,26 +215,68 @@ export default function DoctorConsultationsPage() {
     setReady(true);
   }, []);
 
-  const load = () => {
-    if (!doctorId) return;
-    setLoading(true);
-    apiClient
-      .get<Consultation[]>(`/video-consultations?doctorId=${doctorId}`)
-      .then((res) => {
-        setItems(res.data ?? []);
-        setError(null);
-      })
-      .catch((err) =>
-        setError(apiErrorMessage(err, "Không thể tải danh sách tư vấn trực tuyến.")),
-      )
-      .finally(() => setLoading(false));
-  };
+  const load = useCallback(
+    (options?: { silent?: boolean }) => {
+      if (!doctorId) return;
+      if (!options?.silent) {
+        setLoading(true);
+      }
+      apiClient
+        .get<Consultation[]>(`/video-consultations?doctorId=${doctorId}`)
+        .then((res) => {
+          setItems(res.data ?? []);
+          setError(null);
+        })
+        .catch((err) => {
+          if (!options?.silent) {
+            setError(
+              apiErrorMessage(
+                err,
+                "Không thể tải danh sách tư vấn trực tuyến.",
+              ),
+            );
+          }
+        })
+        .finally(() => {
+          if (!options?.silent) {
+            setLoading(false);
+          }
+        });
+    },
+    [doctorId],
+  );
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (doctorId) load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doctorId]);
+  }, [doctorId, load]);
+
+  const handleSocketConsultationUpdated = useCallback(
+    (payload: ConsultationSocketPayload) => {
+      if (payload.id && payload.status) {
+        setItems((prev) =>
+          prev.map((item) =>
+            item.id === payload.id
+              ? {
+                  ...item,
+                  status: payload.status!,
+                  ...(payload.scheduledAt
+                    ? { scheduledAt: payload.scheduledAt }
+                    : {}),
+                  ...(payload.notes !== undefined
+                    ? { notes: payload.notes }
+                    : {}),
+                }
+              : item,
+          ),
+        );
+      }
+      load({ silent: true });
+    },
+    [load],
+  );
+
+  useConsultationSocket(handleSocketConsultationUpdated, Boolean(doctorId));
 
   const filtered = useMemo(() => {
     const q = cleanSearchText(search);
@@ -347,7 +393,7 @@ export default function DoctorConsultationsPage() {
             </div>
             <button
               type="button"
-              onClick={load}
+              onClick={() => load()}
               className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 cursor-pointer"
             >
               <ArrowClockwise size={13} weight="bold" />

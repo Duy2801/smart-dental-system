@@ -23,14 +23,24 @@ export type RichPrescription = {
   items: RichPrescriptionItem[];
 };
 
+export type StepPaymentState =
+  | "PAID"
+  | "PARTIALLY_PAID"
+  | "WAIVED"
+  | "UNPAID";
+
 export type TimelineStepView = {
   id: string;
   date: string;
   title: string;
   description: string;
   status: "completed" | "current" | "upcoming" | "summary";
+  estimatedCost: number;
+  serviceCost: number;
   paidAmount: number;
+  paymentState: StepPaymentState;
   paymentStatusLabel: string;
+  invoiceCode: string | null;
   prescriptions: string[];
   richPrescriptions: RichPrescription[];
   careInstructions: string[];
@@ -63,7 +73,9 @@ export type TreatmentRecordView = {
   treatmentPlan: TimelineStepView[];
   prescriptions: string[];
   richPrescriptions: RichPrescription[];
+  totalCost: number;
   paidAmount: number;
+  paymentState: StepPaymentState;
   paymentStatusLabel: string;
   careInstructions: string[];
   followUp: {
@@ -74,6 +86,87 @@ export type TreatmentRecordView = {
     description: string;
   } | null;
 };
+
+export function resolveStepFinancials(
+  step: Pick<
+    TreatmentPlanStepRecord,
+    "estimatedCost" | "paymentAmount" | "paymentStatus" | "invoices"
+  >,
+): {
+  estimatedCost: number;
+  serviceCost: number;
+  paidAmount: number;
+  paymentState: StepPaymentState;
+  paymentStatusLabel: string;
+  invoiceCode: string | null;
+} {
+  const activeInvoices = (step.invoices ?? []).filter(
+    (invoice) => (invoice.status || "").toUpperCase() !== "CANCELLED",
+  );
+  const invoicedAmount = activeInvoices.reduce(
+    (sum, invoice) => sum + Number(invoice.finalAmount ?? 0),
+    0,
+  );
+  const paidAmount = activeInvoices.reduce(
+    (sum, invoice) => sum + Number(invoice.paidAmount ?? 0),
+    0,
+  );
+  const estimatedCost = Number(step.estimatedCost ?? 0);
+  const stepPaymentAmount = Number(step.paymentAmount ?? 0);
+
+  const serviceCost =
+    invoicedAmount > 0
+      ? invoicedAmount
+      : stepPaymentAmount > 0
+        ? stepPaymentAmount
+        : estimatedCost > 0
+          ? estimatedCost
+          : paidAmount;
+
+  const rawStatus = (step.paymentStatus || "").toUpperCase();
+  const allActiveInvoicesPaid =
+    activeInvoices.length > 0 &&
+    activeInvoices.every(
+      (invoice) => (invoice.status || "").toUpperCase() === "PAID",
+    );
+
+  let paymentState: StepPaymentState;
+  if (rawStatus === "WAIVED") {
+    paymentState = "WAIVED";
+  } else if (
+    rawStatus === "PAID" ||
+    allActiveInvoicesPaid ||
+    (serviceCost > 0 && paidAmount >= serviceCost)
+  ) {
+    paymentState = "PAID";
+  } else if (
+    rawStatus === "PARTIALLY_PAID" ||
+    rawStatus === "PARTIAL" ||
+    paidAmount > 0
+  ) {
+    paymentState = "PARTIALLY_PAID";
+  } else {
+    paymentState = "UNPAID";
+  }
+
+  const paymentStatusLabel =
+    paymentState === "PAID"
+      ? "Đã thanh toán"
+      : paymentState === "WAIVED"
+        ? "Miễn phí"
+        : paymentState === "PARTIALLY_PAID"
+          ? "Thanh toán một phần"
+          : "Chưa thanh toán";
+
+  return {
+    estimatedCost,
+    serviceCost,
+    paidAmount,
+    paymentState,
+    paymentStatusLabel,
+    invoiceCode: activeInvoices[0]?.invoiceCode ?? null,
+  };
+}
 
 const NO_PRESCRIPTION = "Chưa có đơn thuốc";
 
@@ -91,7 +184,11 @@ function mapTreatmentPlan(
   const currentStepIndex = getCurrentStepIndex(sortedSteps);
   const firstRecord = sortedSteps.flatMap((step) => step.medicalRecords)[0];
   const treatmentPlan = buildTimelineSteps(sortedSteps, currentStepIndex, plan.doctor.name);
-  const paidAmount = treatmentPlan.at(-1)?.paidAmount ?? 0;
+  const summaryStep = treatmentPlan.at(-1);
+  const totalCost = summaryStep?.serviceCost ?? 0;
+  const paidAmount = summaryStep?.paidAmount ?? 0;
+  const paymentState = summaryStep?.paymentState ?? "UNPAID";
+  const paymentStatusLabel = summaryStep?.paymentStatusLabel ?? "Chưa thanh toán";
   const prescriptions = treatmentPlan
     .flatMap((step) => step.prescriptions)
     .filter((item) => item !== NO_PRESCRIPTION);
@@ -127,8 +224,10 @@ function mapTreatmentPlan(
     prescriptions:
       prescriptions.length > 0 ? prescriptions : [NO_PRESCRIPTION],
     richPrescriptions: richPrescriptions,
+    totalCost,
     paidAmount,
-    paymentStatusLabel: paidAmount > 0 ? "Thanh toán đủ" : "Chưa thanh toán",
+    paymentState,
+    paymentStatusLabel,
     careInstructions: buildCareInstructions(firstRecord?.treatmentNotes),
     followUp:
       followUpStep && followUpAppointment
@@ -179,10 +278,7 @@ function buildTimelineSteps(
       })),
     );
 
-    const paidAmount = step.invoices.reduce(
-      (sum, invoice) => sum + invoice.paidAmount,
-      0,
-    );
+    const financials = resolveStepFinancials(step);
     const appointment = step.appointments[0] ?? null;
     const status: TimelineStepView["status"] =
       step.status === "COMPLETED"
@@ -200,13 +296,12 @@ function buildTimelineSteps(
         firstRecord?.treatmentNotes ??
         "Đang cập nhật nội dung điều trị.",
       status,
-      paidAmount,
-      paymentStatusLabel:
-        step.paymentStatus === "PAID" || paidAmount > 0
-          ? "Thanh toán đủ"
-          : step.paymentStatus === "PARTIALLY_PAID"
-          ? "Thanh toán một phần"
-          : "Chưa thanh toán",
+      estimatedCost: financials.estimatedCost,
+      serviceCost: financials.serviceCost,
+      paidAmount: financials.paidAmount,
+      paymentState: financials.paymentState,
+      paymentStatusLabel: financials.paymentStatusLabel,
+      invoiceCode: financials.invoiceCode,
       prescriptions:
         prescriptions.length > 0 ? prescriptions : [NO_PRESCRIPTION],
       richPrescriptions: richPrescriptions,
@@ -229,7 +324,18 @@ function buildTimelineSteps(
     };
   });
 
+  const totalEstimated = stepViews.reduce((sum, step) => sum + step.estimatedCost, 0);
+  const totalServiceCost = stepViews.reduce((sum, step) => sum + step.serviceCost, 0);
   const totalPaid = stepViews.reduce((sum, step) => sum + step.paidAmount, 0);
+  const summaryPaymentState: StepPaymentState =
+    stepViews.length > 0 &&
+    stepViews.every(
+      (step) => step.paymentState === "PAID" || step.paymentState === "WAIVED",
+    )
+      ? "PAID"
+      : totalPaid > 0
+        ? "PARTIALLY_PAID"
+        : "UNPAID";
   const allPrescriptions = stepViews
     .flatMap((step) => step.prescriptions)
     .filter((item) => item !== NO_PRESCRIPTION);
@@ -244,9 +350,17 @@ function buildTimelineSteps(
       description:
         "Tổng hợp tất cả bước điều trị, chi phí đã trả, đơn thuốc và lịch hẹn.",
       status: "summary",
+      estimatedCost: totalEstimated,
+      serviceCost: totalServiceCost,
       paidAmount: totalPaid,
+      paymentState: summaryPaymentState,
       paymentStatusLabel:
-        totalPaid > 0 ? "Đã ghi nhận thanh toán" : "Chưa thanh toán",
+        summaryPaymentState === "PAID"
+          ? "Đã thanh toán"
+          : summaryPaymentState === "PARTIALLY_PAID"
+            ? "Thanh toán một phần"
+            : "Chưa thanh toán",
+      invoiceCode: null,
       prescriptions:
         allPrescriptions.length > 0 ? allPrescriptions : [NO_PRESCRIPTION],
       richPrescriptions:

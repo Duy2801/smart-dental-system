@@ -22,7 +22,7 @@ import type { AuthenticatedUser } from '../../common/interfaces/authenticated-us
 import { ClinicConfigService } from '../clinic-config/clinic-config.service';
 import { PaymentService } from '../payment/payment.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { EventsGateway } from '../socket/events.gateway';
+import { EventsGateway, SUPPORT_STAFF_ROOM } from '../socket/events.gateway';
 import { RedisService } from '../redis/redis.service';
 import { OCCUPYING_APPOINTMENT_STATUSES } from '../appointment/appointment-status-policy';
 import { REFUND_BANK_PLACEHOLDER } from '../refund/refund-bank-placeholder';
@@ -48,7 +48,7 @@ const consultInclude = {
       id: true,
       specialization: true,
       avatarUrl: true,
-      user: { select: { fullName: true } },
+      user: { select: { id: true, fullName: true } },
     },
   },
 } as const;
@@ -83,7 +83,7 @@ type ConsultRow = {
     id: string;
     specialization: string;
     avatarUrl: string | null;
-    user: { fullName: string };
+    user: { id?: string; fullName: string };
   };
 };
 
@@ -221,6 +221,64 @@ export class VideoConsultationService implements OnModuleInit {
     }, 5 * 60_000);
   }
 
+  private emitConsultationUpdated(params: {
+    id: string;
+    status: VideoConsultationStatus;
+    patientUserId?: string | null;
+    doctorUserId?: string | null;
+    meetingUrl?: string | null;
+    scheduledAt?: string;
+    notes?: string | null;
+  }) {
+    try {
+      const isTerminal =
+        params.status === VideoConsultationStatus.COMPLETED ||
+        params.status === VideoConsultationStatus.CANCELLED ||
+        params.status === VideoConsultationStatus.EXPIRED ||
+        params.status === VideoConsultationStatus.DOCTOR_MISSED;
+
+      const publicPayload: Record<string, unknown> = {
+        id: params.id,
+        status: params.status,
+        ...(params.scheduledAt ? { scheduledAt: params.scheduledAt } : {}),
+        ...(isTerminal ? { meetingUrl: null } : {}),
+      };
+
+      const patientPayload: Record<string, unknown> = {
+        ...publicPayload,
+        ...(params.meetingUrl !== undefined
+          ? { meetingUrl: params.meetingUrl }
+          : {}),
+        ...(params.notes !== undefined ? { notes: params.notes } : {}),
+      };
+
+      if (params.patientUserId) {
+        this.eventsGateway.emitToUser?.(
+          params.patientUserId,
+          'consultation_updated',
+          patientPayload,
+        );
+      }
+      if (params.doctorUserId && params.doctorUserId !== params.patientUserId) {
+        this.eventsGateway.emitToUser?.(
+          params.doctorUserId,
+          'consultation_updated',
+          {
+            ...publicPayload,
+            ...(params.notes !== undefined ? { notes: params.notes } : {}),
+          },
+        );
+      }
+      this.eventsGateway.emitToRoom?.(
+        SUPPORT_STAFF_ROOM,
+        'consultation_updated',
+        publicPayload,
+      );
+    } catch {
+      // Ignore socket errors
+    }
+  }
+
   /** Background Job 1: Dọn dẹp các đơn đặt tư vấn hết hạn 15 phút mà chưa thanh toán (EXPIRED) */
   private async cleanupExpiredBookings() {
     const now = new Date();
@@ -249,9 +307,22 @@ export class VideoConsultationService implements OnModuleInit {
         id: { in: expiredIds },
         status: VideoConsultationStatus.EXPIRED,
       },
-      select: { id: true },
+      select: {
+        id: true,
+        patient: { select: { userId: true } },
+        doctor: { select: { userId: true } },
+      },
     });
     const confirmedExpiredIds = new Set(confirmedExpired.map((row) => row.id));
+
+    for (const row of confirmedExpired) {
+      this.emitConsultationUpdated({
+        id: row.id,
+        status: VideoConsultationStatus.EXPIRED,
+        patientUserId: row.patient?.userId,
+        doctorUserId: row.doctor?.userId,
+      });
+    }
 
     const invoices = await this.prisma.invoice.findMany({
       where: {
@@ -325,7 +396,10 @@ export class VideoConsultationService implements OnModuleInit {
         isPaid: true,
         scheduledAt: { lte: tenMinsAgo },
       },
-      include: { patient: { select: { userId: true, fullName: true } } },
+      include: {
+        patient: { select: { userId: true, fullName: true } },
+        doctor: { select: { userId: true } },
+      },
     });
 
     for (const vc of missed) {
@@ -334,6 +408,13 @@ export class VideoConsultationService implements OnModuleInit {
         data: { status: VideoConsultationStatus.DOCTOR_MISSED },
       });
       if (transitioned.count !== 1) continue;
+
+      this.emitConsultationUpdated({
+        id: vc.id,
+        status: VideoConsultationStatus.DOCTOR_MISSED,
+        patientUserId: vc.patient.userId,
+        doctorUserId: vc.doctor?.userId,
+      });
 
       // Gắn hoá đơn của buổi tư vấn: không có invoiceId thì lễ tân không xử lý xong được
       const invoices = await this.prisma.invoice.findMany({
@@ -367,7 +448,7 @@ export class VideoConsultationService implements OnModuleInit {
 
       if (vc.patient.userId) {
         try {
-          await this.prisma.notification.create({
+          const notif = await this.prisma.notification.create({
             data: {
               userId: vc.patient.userId,
               type: 'SYSTEM',
@@ -379,6 +460,11 @@ export class VideoConsultationService implements OnModuleInit {
               sentAt: new Date(),
             },
           });
+          this.eventsGateway.emitToUser?.(
+            vc.patient.userId,
+            'notification',
+            notif,
+          );
         } catch {
           // Thông báo lỗi không được chặn việc tạo yêu cầu hoàn tiền
         }
@@ -1143,6 +1229,8 @@ export class VideoConsultationService implements OnModuleInit {
 
         return {
           consultation: this.toSummary(updated, false),
+          patientUserId: updated.patient.user?.id ?? user.userId,
+          doctorUserId: updated.doctor.user?.id ?? null,
           refundInfo: {
             hoursUntilBooking: Math.round(hoursUntil * 10) / 10,
             refundPercent,
@@ -1155,15 +1243,16 @@ export class VideoConsultationService implements OnModuleInit {
     );
 
     void this.invalidateConsultationSlots(result.consultation.doctorId);
-    try {
-      this.eventsGateway.broadcast('consultation_updated', {
-        id: result.consultation.id,
-        status: VideoConsultationStatus.CANCELLED,
-      });
-    } catch {
-      // Ignore socket error
-    }
-    return result;
+    this.emitConsultationUpdated({
+      id: result.consultation.id,
+      status: VideoConsultationStatus.CANCELLED,
+      patientUserId: result.patientUserId,
+      doctorUserId: result.doctorUserId,
+    });
+    return {
+      consultation: result.consultation,
+      refundInfo: result.refundInfo,
+    };
   }
 
   /**
@@ -1428,15 +1517,13 @@ export class VideoConsultationService implements OnModuleInit {
     if (!updated) throw new NotFoundException('Không tìm thấy lịch tư vấn');
 
     void this.invalidateConsultationSlots(consultation.doctorId);
-    try {
-      this.eventsGateway.broadcast('consultation_updated', {
-        id: updated.id,
-        status: updated.status,
-        scheduledAt: updated.scheduledAt.toISOString(),
-      });
-    } catch {
-      // Ignore socket error
-    }
+    this.emitConsultationUpdated({
+      id: updated.id,
+      status: updated.status,
+      scheduledAt: updated.scheduledAt.toISOString(),
+      patientUserId: updated.patient.user?.id ?? user.userId,
+      doctorUserId: updated.doctor.user?.id ?? null,
+    });
 
     return this.toSummary(updated, false);
   }
@@ -1832,25 +1919,14 @@ export class VideoConsultationService implements OnModuleInit {
       meetingUrl,
     } as ConsultRow;
 
-    // Phát sự kiện WebSocket Realtime cho Bệnh nhân tự động vào phòng
-    try {
-      // Broadcast chỉ báo đổi trạng thái; link phòng chỉ gửi riêng cho bệnh nhân bên dưới,
-      // nếu không thì ai kết nối socket cũng vào được phòng tư vấn của người khác.
-      this.eventsGateway.broadcast('consultation_updated', {
-        id: row.id,
-        status: VideoConsultationStatus.IN_PROGRESS,
-      });
-      const patientUserId = row.patient.user?.id;
-      if (patientUserId) {
-        this.eventsGateway.emitToUser(patientUserId, 'consultation_updated', {
-          id: row.id,
-          status: VideoConsultationStatus.IN_PROGRESS,
-          meetingUrl,
-        });
-      }
-    } catch {
-      // Ignore socket errors
-    }
+    // Phát sự kiện WebSocket Realtime cho Bệnh nhân và Bác sĩ
+    this.emitConsultationUpdated({
+      id: row.id,
+      status: VideoConsultationStatus.IN_PROGRESS,
+      patientUserId: row.patient.user?.id,
+      doctorUserId: row.doctor.user?.id,
+      meetingUrl,
+    });
 
     return {
       ...this.toSummary(updated, false),
@@ -1897,22 +1973,15 @@ export class VideoConsultationService implements OnModuleInit {
       notes,
     } as ConsultRow;
 
-    // Phát sự kiện WebSocket Realtime cho Bệnh nhân biết ca khám đã hoàn thành
-    try {
-      this.eventsGateway.broadcast('consultation_updated', {
-        id: row.id,
-        status: VideoConsultationStatus.COMPLETED,
-      });
-      const patientUserId = row.patient.user?.id;
-      if (patientUserId) {
-        this.eventsGateway.emitToUser(patientUserId, 'consultation_updated', {
-          id: row.id,
-          status: VideoConsultationStatus.COMPLETED,
-        });
-      }
-    } catch {
-      // Ignore socket errors
-    }
+    // Phát sự kiện WebSocket Realtime cho Bệnh nhân và Bác sĩ biết ca khám đã hoàn thành
+    this.emitConsultationUpdated({
+      id: row.id,
+      status: VideoConsultationStatus.COMPLETED,
+      patientUserId: row.patient.user?.id,
+      doctorUserId: row.doctor.user?.id,
+      meetingUrl: null,
+      notes,
+    });
 
     return this.toSummary(updated, false);
   }
@@ -2033,21 +2102,13 @@ export class VideoConsultationService implements OnModuleInit {
     );
 
     void this.invalidateConsultationSlots(row.doctorId);
-    try {
-      this.eventsGateway.broadcast('consultation_updated', {
-        id: row.id,
-        status: VideoConsultationStatus.CANCELLED,
-      });
-      const patientUserId = row.patient.user?.id;
-      if (patientUserId) {
-        this.eventsGateway.emitToUser(patientUserId, 'consultation_updated', {
-          id: row.id,
-          status: VideoConsultationStatus.CANCELLED,
-        });
-      }
-    } catch {
-      // Ignore socket error
-    }
+    this.emitConsultationUpdated({
+      id: row.id,
+      status: VideoConsultationStatus.CANCELLED,
+      patientUserId: row.patient.user?.id,
+      doctorUserId: row.doctor.user?.id,
+      meetingUrl: null,
+    });
     return result;
   }
 
@@ -2076,6 +2137,13 @@ export class VideoConsultationService implements OnModuleInit {
         'Ghi chú đã được cập nhật ở nơi khác. Vui lòng tải lại trang',
       );
     const updated = { ...row, notes } as ConsultRow;
+    this.emitConsultationUpdated({
+      id: row.id,
+      status: row.status,
+      patientUserId: row.patient.user?.id,
+      doctorUserId: row.doctor.user?.id,
+      notes,
+    });
     return this.toSummary(updated, false);
   }
 

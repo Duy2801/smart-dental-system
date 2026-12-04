@@ -8,6 +8,23 @@ import {
 } from 'react';
 import { io, Socket } from 'socket.io-client';
 import { getSocketUrl } from '~src/config';
+import { queryClient, queryKeys } from '~src/config/queryClient';
+import type { PatientConsultation } from '~src/features/patient/api';
+
+type ConsultationUpdatedPayload = {
+  id?: string;
+  status?: PatientConsultation['status'];
+  meetingUrl?: string | null;
+  scheduledAt?: string;
+  notes?: string | null;
+};
+
+const TERMINAL_STATUSES = new Set([
+  'COMPLETED',
+  'CANCELLED',
+  'EXPIRED',
+  'DOCTOR_MISSED',
+]);
 interface socketProviderProps {
   children: ReactNode;
   token: string | null;
@@ -40,6 +57,9 @@ export const SocketProvider = ({ children, token }: socketProviderProps) => {
     socketInstance.on('connect', () => {
       console.log('Socket connected with ID:', socketInstance.id);
       setIsConnected(true);
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.consultations.myList,
+      });
     });
     socketInstance.on('disconnect', reason => {
       console.log('Socket disconnected. Reason:', reason);
@@ -47,6 +67,60 @@ export const SocketProvider = ({ children, token }: socketProviderProps) => {
     });
     socketInstance.on('connect_error', err => {
       console.log('Connect Error:', err.message);
+    });
+    socketInstance.on(
+      'consultation_updated',
+      (payload?: ConsultationUpdatedPayload) => {
+        if (payload?.id && payload?.status) {
+          queryClient.setQueryData<PatientConsultation[]>(
+            queryKeys.consultations.myList,
+            old => {
+              if (!Array.isArray(old)) return old;
+              return old.map(item => {
+                if (item.id !== payload.id) return item;
+                const isTerminal = TERMINAL_STATUSES.has(payload.status!);
+                return {
+                  ...item,
+                  status: payload.status!,
+                  ...(payload.meetingUrl !== undefined
+                    ? { meetingUrl: payload.meetingUrl }
+                    : isTerminal
+                    ? { meetingUrl: null }
+                    : {}),
+                  ...(payload.scheduledAt
+                    ? { scheduledAt: payload.scheduledAt }
+                    : {}),
+                  ...(payload.notes !== undefined
+                    ? { notes: payload.notes ?? '' }
+                    : {}),
+                };
+              });
+            },
+          );
+        }
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.consultations.all,
+        });
+      },
+    );
+    socketInstance.on('payment_updated', () => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.consultations.all,
+      });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.appointments.all,
+      });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.records.all,
+      });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.notifications,
+      });
+    });
+    socketInstance.on('appointment_updated', () => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.appointments.all,
+      });
     });
     setSocket(socketInstance);
 

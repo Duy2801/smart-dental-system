@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   cancelMyConsultation,
   getAvailableConsultationSlots,
@@ -7,6 +12,11 @@ import {
   getMyConsultations,
   rescheduleMyConsultation,
 } from "../api";
+import {
+  type ConsultationRealtimePatch,
+  hasLiveConsultation,
+  patchConsultationList,
+} from "../realtimeSync";
 import type {
   ConsultationDurationMinutes,
   PatientConsultationItem,
@@ -68,13 +78,39 @@ export function useConsultationSlotsQuery(
   });
 }
 
-export function useMyConsultationsQuery() {
+export function applyConsultationUpdateToCache(
+  queryClient: QueryClient,
+  patch: ConsultationRealtimePatch,
+) {
+  const current = queryClient.getQueryData<PatientConsultationItem[]>(
+    consultationQueryKeys.myConsultations(),
+  );
+  const result = patchConsultationList(current, patch);
+  if (result.updated && result.nextList) {
+    queryClient.setQueryData<PatientConsultationItem[]>(
+      consultationQueryKeys.myConsultations(),
+      result.nextList,
+    );
+  }
+  return result;
+}
+
+export function useMyConsultationsQuery(options?: {
+  enableFallbackPolling?: boolean;
+}) {
+  const enableFallbackPolling = options?.enableFallbackPolling ?? false;
+
   return useQuery({
     queryKey: consultationQueryKeys.myConsultations(),
     queryFn: getMyConsultations,
     staleTime: 15 * 1000, // 15s cache for dynamic room/status updates
     gcTime: 10 * 60 * 1000,
-    refetchOnWindowFocus: false,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+    refetchInterval: (query) => {
+      if (!enableFallbackPolling) return false;
+      return hasLiveConsultation(query.state.data) ? 5000 : false;
+    },
   });
 }
 

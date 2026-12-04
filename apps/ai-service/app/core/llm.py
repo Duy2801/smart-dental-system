@@ -2,11 +2,19 @@
 
 import logging
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 import httpx
 
 from app.config import get_settings
+from app.core.vietnamese_guard import (
+    _extract_json_object,
+    build_vietnamese_rewrite_prompts,
+    enforce_vietnamese_system,
+    needs_vietnamese_rewrite,
+    sanitize_foreign_scripts,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -63,8 +71,8 @@ async def complete(system: str, user: str) -> str:
     return result.content
 
 
-async def complete_with_metadata(system: str, user: str) -> LlmCompletion:
-    """Gọi LLM và trả kèm provider/model thực sự đã tạo kết quả."""
+async def _complete_raw_with_metadata(system: str, user: str) -> LlmCompletion:
+    """Gọi LLM qua fallback chain (chưa qua lớp hậu kiểm ngôn ngữ)."""
     settings = get_settings()
     provider = settings.llm_provider.lower()
 
@@ -175,6 +183,60 @@ async def complete_with_metadata(system: str, user: str) -> LlmCompletion:
     )
 
 
+async def _rewrite_via_fallback(system: str, user: str) -> str:
+    rewritten = await _complete_raw_with_metadata(system, user)
+    return rewritten.content
+
+
+async def _ensure_vietnamese_content(
+    content: str,
+    *,
+    provider: str,
+    model: str,
+    rewrite_fn: Callable[[str, str], Awaitable[str]],
+) -> str:
+    """Phát hiện đầu ra lẫn ngoại ngữ, tự viết lại 1 lượt và lọc ký tự ngoại ngữ còn sót."""
+    if not needs_vietnamese_rewrite(content):
+        return content
+
+    logger.warning(
+        "[LLM] Foreign language detected in output (provider=%s model=%s); rewriting to Vietnamese",
+        provider,
+        model,
+    )
+    was_json = _extract_json_object(content) is not None
+    rewrite_system, rewrite_user = build_vietnamese_rewrite_prompts(content)
+    try:
+        rewritten = await rewrite_fn(rewrite_system, rewrite_user)
+        if isinstance(rewritten, str) and rewritten.strip():
+            if not was_json or _extract_json_object(rewritten) is not None:
+                return sanitize_foreign_scripts(rewritten)
+    except Exception as exc:
+        logger.warning(
+            "[LLM] Vietnamese rewrite failed (provider=%s model=%s): %s",
+            provider,
+            model,
+            type(exc).__name__,
+        )
+
+    return sanitize_foreign_scripts(content)
+
+
+async def complete_with_metadata(system: str, user: str) -> LlmCompletion:
+    """Gọi LLM với ràng buộc tiếng Việt và trả kèm provider/model thực sự đã tạo kết quả."""
+    enforced_system = enforce_vietnamese_system(system)
+    completion = await _complete_raw_with_metadata(enforced_system, user)
+    cleaned = await _ensure_vietnamese_content(
+        completion.content,
+        provider=completion.provider,
+        model=completion.model,
+        rewrite_fn=_rewrite_via_fallback,
+    )
+    if cleaned == completion.content:
+        return completion
+    return LlmCompletion(cleaned, completion.provider, completion.model)
+
+
 async def _openai_compatible(
     url: str, api_key: str, model: str, system: str, user: str
 ) -> str:
@@ -189,7 +251,7 @@ async def _openai_compatible(
                     {"role": "system", "content": system},
                     {"role": "user", "content": user},
                 ],
-                "temperature": 0.3,
+                "temperature": 0.2,
             },
         )
         res.raise_for_status()
@@ -213,7 +275,10 @@ async def _gemini_complete(system: str, user: str, settings) -> str:
                             {"text": system + "\n\n" + user}
                         ]
                     }
-                ]
+                ],
+                "generationConfig": {
+                    "temperature": 0.2,
+                },
             },
         )
         res.raise_for_status()
@@ -226,4 +291,13 @@ async def complete_gemini(system: str, user: str) -> str:
     settings = get_settings()
     if not settings.gemini_api_key:
         raise RuntimeError("GEMINI_API_KEY is required for vision explanations.")
-    return await _gemini_complete(system, user, settings)
+    enforced_system = enforce_vietnamese_system(system)
+    content = await _gemini_complete(enforced_system, user, settings)
+    return await _ensure_vietnamese_content(
+        content,
+        provider="gemini",
+        model=settings.gemini_model,
+        rewrite_fn=lambda rw_sys, rw_usr: _gemini_complete(
+            rw_sys, rw_usr, settings
+        ),
+    )

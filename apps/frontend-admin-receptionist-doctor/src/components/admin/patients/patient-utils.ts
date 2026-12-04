@@ -13,9 +13,12 @@ const VISIT_STATUS: Record<string, { label: string; variant: "success" | "warnin
   CHECKED_IN: { label: "Đã tiếp nhận", variant: "brand" },
   CONFIRMED: { label: "Đã xác nhận", variant: "brand" },
   PENDING: { label: "Chờ xác nhận", variant: "warning" },
+  PENDING_PAYMENT: { label: "Chờ thanh toán", variant: "warning" },
   SCHEDULED: { label: "Đã lên lịch", variant: "brand" },
   CANCELLED: { label: "Đã hủy", variant: "neutral" },
+  EXPIRED: { label: "Đã hết hạn", variant: "neutral" },
   NO_SHOW: { label: "Vắng mặt", variant: "danger" },
+  DOCTOR_MISSED: { label: "Bác sĩ vắng mặt", variant: "danger" },
 };
 
 export function visitStatus(status: string) {

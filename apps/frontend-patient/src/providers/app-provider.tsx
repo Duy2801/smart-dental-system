@@ -2,7 +2,7 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Provider } from "react-redux";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { apiMe, apiRefresh } from "@/features/auth/api";
 import { isSessionRejected } from "@/lib/axios";
@@ -119,7 +119,23 @@ function AuthHydrator({ queryClient }: { queryClient: QueryClient }) {
 function SocketAppWrapper({ children }: { children: ReactNode }) {
   const accessToken = useAppSelector((state) => state.login.accessToken);
 
-  return <SocketProvider token={accessToken}>{children}</SocketProvider>;
+  const handleSocketAuthError = useCallback(async () => {
+    try {
+      const refreshResponse = await apiRefresh();
+      const { accessToken: nextToken } = refreshResponse.data;
+      if (nextToken) {
+        store.dispatch(updateSessionTokens({ accessToken: nextToken }));
+      }
+    } catch {
+      // Để axios interceptor xử lý đăng xuất nếu phiên đã hết hạn hoàn toàn
+    }
+  }, []);
+
+  return (
+    <SocketProvider token={accessToken} onAuthError={handleSocketAuthError}>
+      {children}
+    </SocketProvider>
+  );
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {

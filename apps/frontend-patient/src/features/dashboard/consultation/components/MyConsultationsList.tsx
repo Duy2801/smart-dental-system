@@ -6,6 +6,7 @@ import {
   useMyConsultationsQuery,
 } from "../hooks/useConsultationQueries";
 import { WarningCircle } from "@phosphor-icons/react";
+import { useSocket } from "@/service/ws/useSocket";
 import type { PatientConsultationItem } from "../types";
 import { ConsultationPaymentModal } from "./ConsultationPaymentModal";
 import { VideoConsultationRoomModal } from "./VideoConsultationRoomModal";
@@ -22,11 +23,12 @@ interface MyConsultationsListProps {
 }
 
 export function MyConsultationsList({ onBookNew }: MyConsultationsListProps) {
+  const { isConnected } = useSocket();
   const {
     data: myConsultations = [],
     isLoading,
     refetch,
-  } = useMyConsultationsQuery();
+  } = useMyConsultationsQuery({ enableFallbackPolling: !isConnected });
   const cancelMutation = useCancelConsultationMutation();
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [cancelNotice, setCancelNotice] = useState<string | null>(null);
@@ -43,18 +45,43 @@ export function MyConsultationsList({ onBookNew }: MyConsultationsListProps) {
   const [selectedForReschedule, setSelectedForReschedule] =
     useState<PatientConsultationItem | null>(null);
 
+  const activePaymentItem = selectedForPayment
+    ? (myConsultations.find((c) => c.id === selectedForPayment.id) ??
+      selectedForPayment)
+    : null;
+  const activeVideoRoomItem = selectedForVideoRoom
+    ? (myConsultations.find((c) => c.id === selectedForVideoRoom.id) ??
+      selectedForVideoRoom)
+    : null;
+  const activeRefundItem = selectedForRefund
+    ? (myConsultations.find((c) => c.id === selectedForRefund.id) ??
+      selectedForRefund)
+    : null;
+  const activeDetailItem = selectedForDetail
+    ? (myConsultations.find((c) => c.id === selectedForDetail.id) ??
+      selectedForDetail)
+    : null;
+  const activeRescheduleItem = selectedForReschedule
+    ? (myConsultations.find((c) => c.id === selectedForReschedule.id) ??
+      selectedForReschedule)
+    : null;
+
   const handleClosePaymentModal = useCallback(() => {
     setSelectedForPayment(null);
+  }, []);
+
+  const handleCloseVideoRoomModal = useCallback(() => {
+    setSelectedForVideoRoom(null);
   }, []);
 
   const handlePaymentSuccess = useCallback(() => {
     void refetch();
   }, [refetch]);
 
-  // Force re-render every 30s to update countdowns / join button status
-  const [, setClock] = useState(0);
+  // Update clock every 30s to update countdowns / join button status
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const timer = setInterval(() => setClock((c) => c + 1), 30000);
+    const timer = setInterval(() => setNow(Date.now()), 30000);
     return () => clearInterval(timer);
   }, []);
 
@@ -170,9 +197,9 @@ export function MyConsultationsList({ onBookNew }: MyConsultationsListProps) {
             const dateStr = `${startTimeStr} - ${endTimeStr} - ${dateOnlyStr}`;
 
             const isActive = item.status === "IN_PROGRESS";
-            const isScheduled = item.status === "SCHEDULED";
+            const isExpired = item.status === "EXPIRED";
             const isCancelled =
-              item.status === "CANCELLED" || item.status === "EXPIRED";
+              item.status === "CANCELLED" || isExpired;
             const isCompleted = item.status === "COMPLETED";
             const isDoctorMissed = item.status === "DOCTOR_MISSED";
             // Yêu cầu hoàn tiền hệ thống tự tạo, chưa có tài khoản nhận tiền
@@ -184,7 +211,6 @@ export function MyConsultationsList({ onBookNew }: MyConsultationsListProps) {
             const canClaimMissedRefund =
               isDoctorMissed && item.isPaid && !item.refundRequest;
 
-            const now = Date.now();
             const schedTime = dateObj.getTime();
             const endTime = schedTime + durationMs;
             const fifteenMinsBefore = schedTime - 15 * 60 * 1000;
@@ -216,24 +242,33 @@ export function MyConsultationsList({ onBookNew }: MyConsultationsListProps) {
                       {item.durationMinutes} phút
                     </span>
                     <span
-                      className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${
+                      className={`inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-0.5 rounded-full ${
                         isDoctorMissed
                           ? "bg-amber-100 text-amber-800 border border-amber-200"
                           : isCancelled
                           ? "bg-rose-100 text-rose-700 border border-rose-200"
                           : isCompleted
                           ? "bg-slate-200 text-slate-700"
+                          : isActive
+                          ? "bg-emerald-100 text-emerald-700 border border-emerald-300"
                           : item.isPaid
                           ? "bg-emerald-100 text-emerald-700 border border-emerald-200"
                           : "bg-amber-100 text-amber-700 border border-amber-200"
                       }`}
                     >
+                      {isActive && (
+                        <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                      )}
                       {isDoctorMissed
                         ? "Bác sĩ vắng mặt"
+                        : isExpired
+                        ? "Đã hết hạn"
                         : isCancelled
                         ? "Đã hủy"
                         : isCompleted
                         ? "Đã hoàn thành"
+                        : isActive
+                        ? "Đang diễn ra"
                         : item.isPaid
                         ? "Đã thanh toán 100%"
                         : "Chờ thanh toán"}
@@ -419,39 +454,39 @@ export function MyConsultationsList({ onBookNew }: MyConsultationsListProps) {
       )}
 
       {/* Modal Xem Chi Tiết Đơn */}
-      {selectedForDetail && (
+      {activeDetailItem && (
         <ConsultationDetailModal
-          consultation={selectedForDetail}
+          consultation={activeDetailItem}
           onClose={() => setSelectedForDetail(null)}
-          onOpenRefundModal={() => setSelectedForRefund(selectedForDetail)}
-          onOpenPaymentModal={() => setSelectedForPayment(selectedForDetail)}
-          onOpenVideoRoomModal={() => setSelectedForVideoRoom(selectedForDetail)}
+          onOpenRefundModal={() => setSelectedForRefund(activeDetailItem)}
+          onOpenPaymentModal={() => setSelectedForPayment(activeDetailItem)}
+          onOpenVideoRoomModal={() => setSelectedForVideoRoom(activeDetailItem)}
         />
       )}
 
       <RescheduleConsultationModal
-        consultation={selectedForReschedule}
+        consultation={activeRescheduleItem}
         onClose={() => setSelectedForReschedule(null)}
       />
 
-      {selectedForPayment && (
+      {activePaymentItem && (
         <ConsultationPaymentModal
-          consultation={selectedForPayment}
+          consultation={activePaymentItem}
           onClose={handleClosePaymentModal}
           onPaymentSuccess={handlePaymentSuccess}
         />
       )}
 
-      {selectedForVideoRoom && (
+      {activeVideoRoomItem && (
         <VideoConsultationRoomModal
-          consultation={selectedForVideoRoom}
-          onClose={() => setSelectedForVideoRoom(null)}
+          consultation={activeVideoRoomItem}
+          onClose={handleCloseVideoRoomModal}
         />
       )}
 
-      {selectedForRefund && (
+      {activeRefundItem && (
         <RefundRequestModal
-          consultation={selectedForRefund}
+          consultation={activeRefundItem}
           onClose={() => setSelectedForRefund(null)}
           onSuccess={() => void refetch()}
         />

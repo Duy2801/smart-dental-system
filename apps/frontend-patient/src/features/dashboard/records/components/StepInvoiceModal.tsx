@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect } from "react";
 import type { TimelineStepView, TreatmentRecordView } from "./recordMappers";
 
 interface StepInvoiceModalProps {
@@ -16,9 +15,12 @@ export function StepInvoiceModal({
   stepIndex,
   onClose,
 }: StepInvoiceModalProps) {
-  const invoiceCode = `HD-DT-${step.id.slice(0, 8).toUpperCase()}`;
-  const amount = step.paidAmount || (stepIndex === 0 ? 1500000 : 5000000);
-  const isPaid = step.status === "completed" || step.paidAmount > 0;
+  const invoiceCode =
+    step.invoiceCode || `HD-DT-${step.id.slice(0, 8).toUpperCase()}`;
+  const amount = step.serviceCost;
+  const isPaid =
+    step.paymentState === "PAID" || step.paymentState === "WAIVED";
+  const isPartial = step.paymentState === "PARTIALLY_PAID";
   const formattedAmount = new Intl.NumberFormat("vi-VN").format(amount);
 
   const handleDownloadPDF = () => {
@@ -227,7 +229,9 @@ export function StepInvoiceModal({
                       Trạng Thái Thanh Toán
                     </span>
                     <strong className="text-xs font-black text-white">
-                      ✓ Đã Thanh Toán 100%
+                      {step.paymentState === "WAIVED"
+                        ? "✓ Miễn Phí"
+                        : "✓ Đã Thanh Toán"}
                     </strong>
                   </div>
                 </div>
@@ -239,7 +243,9 @@ export function StepInvoiceModal({
                       Trạng Thái Thanh Toán
                     </span>
                     <strong className="text-xs font-black text-amber-100">
-                      ⏳ Chưa Thanh Toán
+                      {isPartial
+                        ? `⏳ Đã Trả ${new Intl.NumberFormat("vi-VN").format(step.paidAmount)}đ`
+                        : "⏳ Chưa Thanh Toán"}
                     </strong>
                   </div>
                 </div>

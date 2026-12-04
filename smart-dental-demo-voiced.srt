@@ -1,0 +1,188 @@
+1
+00:00:00,300 --> 00:00:02,345
+Xin chào quý thầy cô và các bạn.
+
+2
+00:00:02,345 --> 00:00:13,910
+Chào mừng đến với video demo chi tiết Hệ thống Quản lý Phòng khám Nha khoa Thông minh Smart Dental System — nền tảng kết nối đồng bộ giữa Bệnh nhân, Lễ tân, Bác sĩ và Quản trị viên.
+
+3
+00:00:15,010 --> 00:00:18,126
+Đầu tiên, chúng ta đến với phân hệ dành cho Bệnh nhân.
+
+4
+00:00:18,126 --> 00:00:27,590
+Sau khi đăng nhập tài khoản Nguyễn Văn An, giao diện trang chủ hiển thị trực quan các chương trình ưu đãi, danh mục dịch vụ nổi bật cùng đội ngũ bác sĩ chuyên khoa.
+
+5
+00:00:28,440 --> 00:00:33,025
+Để đặt lịch tư vấn trực tuyến một kèm một với bác sĩ, bệnh nhân vào mục Tư vấn.
+
+6
+00:00:33,025 --> 00:00:44,110
+Tại đây, bệnh nhân chọn gói thời lượng 30 phút tiêu chuẩn, chọn Thạc sĩ Bác sĩ Lê Hoàng Nam, chọn khung giờ trống trong ngày và nhập mô tả cụ thể về tình trạng răng miệng cần bác sĩ giải đáp.
+
+7
+00:00:47,563 --> 00:00:56,579
+Ngay sau khi nhấn đặt lịch, hệ thống tự động khởi tạo hóa đơn, giữ chỗ tạm thời trong 15 phút và hiển thị mã VietQR cùng thông tin chuyển khoản chi tiết.
+
+8
+00:00:56,579 --> 00:01:00,763
+Bệnh nhân chỉ cần quét mã để thanh toán và xác nhận lịch tư vấn online.
+
+9
+00:01:01,613 --> 00:01:06,993
+Tiếp theo là quy trình đặt lịch hẹn khám trực tiếp tại phòng khám gồm bốn bước rõ ràng.
+
+10
+00:01:06,993 --> 00:01:11,446
+Ở bước một, bệnh nhân chọn hồ sơ người khám là bản thân hoặc người thân.
+
+11
+00:01:11,446 --> 00:01:17,383
+Sang bước hai, bệnh nhân chọn dịch vụ Trồng răng Implant và phương pháp Cấy ghép Implant đơn lẻ.
+
+12
+00:01:18,233 --> 00:01:23,176
+Ở bước ba, bệnh nhân chọn ngày khám hôm nay cùng khung giờ còn trống theo thời gian thực.
+
+13
+00:01:23,176 --> 00:01:32,173
+Sang bước bốn, hệ thống lọc và hiển thị đúng các bác sĩ chuyên khoa phù hợp đang rảnh trong khung giờ này; bệnh nhân chọn Thạc sĩ Bác sĩ Lê Hoàng Nam để tiếp tục.
+
+14
+00:01:33,023 --> 00:01:41,431
+Tại màn hình xác nhận cuối cùng, toàn bộ thông tin dịch vụ, chi phí thanh toán tại quầy, thời gian và bác sĩ phụ trách đều được hiển thị minh bạch.
+
+15
+00:01:41,431 --> 00:01:46,293
+Bệnh nhân tích đồng ý quy định phòng khám và nhấn Xác nhận đặt lịch ngay để hoàn tất.
+
+16
+00:01:47,143 --> 00:01:48,823
+Chuyển sang phân hệ Lễ tân.
+
+17
+00:01:48,823 --> 00:01:58,283
+Ngay tại trang Tổng quan, lễ tân nắm bắt nhanh toàn bộ lịch hẹn trong ngày theo từng trạng thái như Chờ xác nhận, Đã xác nhận, Đã check-in và Đang khám.
+
+18
+00:01:59,133 --> 00:02:05,673
+Trong mục Quản lý lịch hẹn, lịch khám mà bệnh nhân Nguyễn Văn An vừa đặt đã xuất hiện với trạng thái Chờ xác nhận.
+
+19
+00:02:05,673 --> 00:02:10,893
+Lễ tân nhấn nút Xác nhận để duyệt lịch hẹn và tự động gửi thông báo xác nhận tới bệnh nhân.
+
+20
+00:02:11,743 --> 00:02:15,550
+Khi bệnh nhân có mặt tại phòng khám, lễ tân nhấn nút Check-in.
+
+21
+00:02:15,550 --> 00:02:22,981
+Hệ thống hiển thị hộp thoại yêu cầu đối chiếu tiền sử dị ứng, bệnh nền và thuốc đang sử dụng trước khi xác nhận check-in.
+
+22
+00:02:22,981 --> 00:02:28,323
+Ngay sau đó, trạng thái chuyển sang Đã check-in và sẵn sàng điều phối vào phòng bác sĩ.
+
+23
+00:02:29,173 --> 00:02:34,511
+Một điểm nổi bật của hệ thống là tính năng nhắn tin hỗ trợ trực tuyến theo thời gian thực.
+
+24
+00:02:34,511 --> 00:02:40,680
+Bên trái là màn hình bệnh nhân mở khung Tư vấn Lễ tân, bên phải là hộp thư Hỗ trợ khách hàng của lễ tân.
+
+25
+00:02:40,680 --> 00:02:45,780
+Khi bệnh nhân gửi câu hỏi về giờ đến khám, tin nhắn lập tức xuất hiện bên phía lễ tân.
+
+26
+00:02:45,780 --> 00:02:53,313
+Lễ tân trả lời ngay trong hộp thư, và phản hồi hiển thị tức thì trên giao diện bệnh nhân, đảm bảo trao đổi hai chiều liền mạch.
+
+27
+00:02:58,402 --> 00:03:02,438
+Tiếp theo là phân hệ Bác sĩ với tài khoản Thạc sĩ Bác sĩ Lê Hoàng Nam.
+
+28
+00:03:02,438 --> 00:03:09,759
+Trên màn hình Lịch làm việc hôm nay, ca khám Trồng răng Implant của bệnh nhân Nguyễn Văn An đã hiển thị trạng thái Đã check-in.
+
+29
+00:03:09,759 --> 00:03:14,602
+Bác sĩ nhấn Bắt đầu khám để tiếp nhận bệnh nhân và chuyển sang trạng thái Đang khám.
+
+30
+00:03:15,452 --> 00:03:19,910
+Bác sĩ nhấn Ghi bệnh án để mở Hồ sơ bệnh án điện tử của ca khám hiện tại.
+
+31
+00:03:19,910 --> 00:03:30,232
+Tại tab Ghi bệnh án, bác sĩ nhập chi tiết triệu chứng, chẩn đoán lâm sàng và ghi chú điều trị cụ thể, sau đó nhấn Lưu bệnh án để cập nhật dữ liệu trực tiếp lên hệ thống.
+
+32
+00:03:39,979 --> 00:03:46,122
+Chuyển sang tab Sơ đồ răng theo chuẩn quốc tế FDI gồm đầy đủ 32 chiếc răng hàm trên và hàm dưới.
+
+33
+00:03:46,122 --> 00:03:56,489
+Bác sĩ có thể nhấp trực tiếp lên từng vị trí răng để đánh dấu tình trạng như sâu răng, trám, nội nha, mão sứ hay cấy ghép Implant, sau đó lưu đồng bộ vào bệnh án.
+
+34
+00:03:57,339 --> 00:04:03,037
+Hệ thống còn tích hợp công cụ Phân tích ảnh AI hỗ trợ bác sĩ đọc phim X-quang toàn cảnh nha khoa.
+
+35
+00:04:03,037 --> 00:04:12,319
+Bác sĩ có thể chọn phim, quan sát trực tiếp cấu trúc răng và xương hàm, đồng thời chạy phân tích AI để hỗ trợ chẩn đoán lâm sàng nhanh chóng và chính xác hơn.
+
+36
+00:04:13,169 --> 00:04:24,639
+Ngoài bệnh án điện tử, bác sĩ còn quản lý tập trung các Kế hoạch điều trị theo từng giai đoạn, danh sách Đơn thuốc điện tử đã kê cũng như các lịch Tư vấn video trực tuyến với bệnh nhân ngay trên cùng một không gian làm việc.
+
+37
+00:04:26,182 --> 00:04:32,646
+Sau khi đã lưu đầy đủ chẩn đoán và ghi chú điều trị, bác sĩ quay lại màn hình Tổng quan và nhấn Kết thúc khám.
+
+38
+00:04:32,646 --> 00:04:38,522
+Hệ thống cập nhật trạng thái ca khám sang Đã hoàn thành và tự động tăng số ca hoàn thành trong ngày.
+
+39
+00:04:39,372 --> 00:04:43,282
+Cuối cùng là phân hệ Quản trị viên dành cho ban lãnh đạo phòng khám.
+
+40
+00:04:43,282 --> 00:04:53,172
+Màn hình Tổng quan quản lý thống kê trực quan doanh thu, số lượt lịch khám trong ngày, số bác sĩ hoạt động, biểu đồ lịch hẹn 7 ngày qua cùng danh sách hóa đơn cần theo dõi.
+
+41
+00:04:54,022 --> 00:05:05,542
+Trong mục Quản lý nhân sự, quản trị viên quản lý danh sách toàn bộ bác sĩ, lễ tân và quản trị viên, dễ dàng thêm mới tài khoản nhân sự và kiểm soát chi tiết Ma trận phân quyền theo từng vai trò trong hệ thống.
+
+42
+00:05:06,392 --> 00:05:14,885
+Tại mục Dịch vụ và Bảng giá, quản trị viên cấu hình từng nhóm dịch vụ nha khoa, các phương pháp điều trị đi kèm cũng như gói Tư vấn online.
+
+43
+00:05:14,885 --> 00:05:23,072
+Ở phân hệ Quản lý tài chính, hệ thống tổng hợp doanh thu, danh sách hóa đơn, cho phép xem chi tiết từng hóa đơn và xuất báo cáo Excel.
+
+44
+00:05:23,922 --> 00:05:30,536
+Bên cạnh đó, quản trị viên dễ dàng tạo mới và quản lý các chương trình Khuyến mãi, mã voucher giảm giá cho bệnh nhân.
+
+45
+00:05:30,536 --> 00:05:38,732
+Cuối cùng, mục Cài đặt hệ thống cho phép tùy chỉnh thông tin thương hiệu phòng khám, bước nhảy khung giờ đặt hẹn và khung giờ làm việc linh hoạt.
+
+46
+00:05:39,582 --> 00:05:45,369
+Trên đây là toàn bộ quy trình vận hành chi tiết các phân hệ trên hệ thống Smart Dental System.
+
+47
+00:05:45,369 --> 00:05:49,802
+Xin chân thành cảm ơn quý thầy cô và các bạn đã dành thời gian theo dõi.
+

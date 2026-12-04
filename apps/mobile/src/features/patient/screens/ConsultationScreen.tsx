@@ -205,6 +205,15 @@ export default function ConsultationScreen({ navigation }: any) {
     [myConsultationsQuery.data],
   );
 
+  const activeSelectedConsultation = useMemo(
+    () =>
+      selectedConsultation
+        ? myConsultations.find(c => c.id === selectedConsultation.id) ??
+          selectedConsultation
+        : null,
+    [myConsultations, selectedConsultation],
+  );
+
   // Paginated Slices
   const totalPackagePages = Math.ceil(packages.length / PACKAGES_PER_PAGE) || 1;
   const displayedPackages = useMemo(() => {
@@ -1499,14 +1508,14 @@ export default function ConsultationScreen({ navigation }: any) {
       </Modal>
 
       {/* Consultation Detail Modal */}
-      {selectedConsultation && (
+      {activeSelectedConsultation && (
         <Modal
           animationType="fade"
           hardwareAccelerated
           onRequestClose={() => setSelectedConsultation(null)}
           statusBarTranslucent
           transparent
-          visible={Boolean(selectedConsultation)}
+          visible={Boolean(activeSelectedConsultation)}
         >
           <View style={styles.modalOverlay}>
             <TouchableWithoutFeedback
@@ -1538,55 +1547,61 @@ export default function ConsultationScreen({ navigation }: any) {
                 <View style={styles.detailRow}>
                   <Text style={styles.detailLabel}>Bác sĩ tư vấn:</Text>
                   <Text style={styles.detailValue}>
-                    {selectedConsultation.doctor}
+                    {activeSelectedConsultation.doctor}
                   </Text>
                 </View>
                 <View style={styles.detailRow}>
                   <Text style={styles.detailLabel}>Chuyên khoa:</Text>
                   <Text style={styles.detailValue}>
-                    {selectedConsultation.doctorSpecialization ||
+                    {activeSelectedConsultation.doctorSpecialization ||
                       'Răng Hàm Mặt'}
                   </Text>
                 </View>
                 <View style={styles.detailRow}>
                   <Text style={styles.detailLabel}>Thời gian hẹn:</Text>
                   <Text style={styles.detailValue}>
-                    {selectedConsultation.time}
+                    {activeSelectedConsultation.time}
                   </Text>
                 </View>
                 <View style={styles.detailRow}>
                   <Text style={styles.detailLabel}>Thời lượng:</Text>
                   <Text style={styles.detailValue}>
-                    {selectedConsultation.duration}
+                    {activeSelectedConsultation.duration}
                   </Text>
                 </View>
                 <View style={styles.detailRow}>
                   <Text style={styles.detailLabel}>Trạng thái:</Text>
                   <Text style={styles.detailValue}>
-                    {selectedConsultation.status === 'CANCELLED'
+                    {activeSelectedConsultation.status === 'DOCTOR_MISSED'
+                      ? 'Bác sĩ vắng mặt'
+                      : activeSelectedConsultation.status === 'EXPIRED'
+                      ? 'Đã hết hạn'
+                      : activeSelectedConsultation.status === 'CANCELLED'
                       ? 'Đã hủy'
-                      : selectedConsultation.status === 'COMPLETED'
+                      : activeSelectedConsultation.status === 'COMPLETED'
                       ? 'Đã hoàn thành'
-                      : selectedConsultation.isPaid
+                      : activeSelectedConsultation.status === 'IN_PROGRESS'
+                      ? 'Đang diễn ra'
+                      : activeSelectedConsultation.isPaid
                       ? 'Đã thanh toán 100%'
                       : 'Chờ thanh toán'}
                   </Text>
                 </View>
-                {Boolean(selectedConsultation.notes) && (
+                {Boolean(activeSelectedConsultation.notes) && (
                   <View style={{ marginTop: 10 }}>
                     <Text style={styles.detailLabel}>
                       Ghi chú triệu chứng:
                     </Text>
                     <Text style={styles.detailNotesText}>
-                      "{selectedConsultation.notes}"
+                      "{activeSelectedConsultation.notes}"
                     </Text>
                   </View>
                 )}
-                {canJoinConsultation(selectedConsultation, currentTime) ? (
+                {canJoinConsultation(activeSelectedConsultation, currentTime) ? (
                   <TouchableOpacity
                     activeOpacity={0.84}
                     onPress={() => {
-                      const consultation = selectedConsultation;
+                      const consultation = activeSelectedConsultation;
                       setSelectedConsultation(null);
                       handleJoinVideoRoom(consultation);
                     }}
@@ -1595,12 +1610,12 @@ export default function ConsultationScreen({ navigation }: any) {
                     <Text style={styles.consultJoinBtnText}>Vào Video Call</Text>
                   </TouchableOpacity>
                 ) : null}
-                {selectedConsultation.isPaid &&
-                canCancelConsultation(selectedConsultation, currentTime) ? (
+                {activeSelectedConsultation.isPaid &&
+                canCancelConsultation(activeSelectedConsultation, currentTime) ? (
                   <TouchableOpacity
                     activeOpacity={0.84}
                     onPress={() => {
-                      const consultation = selectedConsultation;
+                      const consultation = activeSelectedConsultation;
                       setSelectedConsultation(null);
                       setRefundItem(consultation);
                     }}

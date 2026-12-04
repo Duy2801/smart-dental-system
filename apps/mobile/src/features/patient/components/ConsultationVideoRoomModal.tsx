@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   ActivityIndicator,
   Linking,
@@ -10,6 +11,8 @@ import {
 } from 'react-native';
 import { Text } from 'react-native-paper';
 import { WebView } from 'react-native-webview';
+import { queryKeys } from '~src/config/queryClient';
+import { useSocket } from '~src/service/useSocket';
 import { joinPatientConsultationRoom, type PatientConsultation, type PatientConsultationRoom } from '../api';
 
 type Props = {
@@ -36,12 +39,40 @@ function errorMessage(error: unknown) {
 }
 
 export function ConsultationVideoRoomModal({ consultation, patientName, onClose }: Props) {
+  const queryClient = useQueryClient();
+  const { socket } = useSocket();
   const [room, setRoom] = useState<PatientConsultationRoom | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [mediaAllowed, setMediaAllowed] = useState(Platform.OS !== 'android');
   const [webError, setWebError] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
+
+  // Realtime socket update so doctor ending/starting call reflects immediately
+  useEffect(() => {
+    if (!socket) return;
+    const handleUpdate = (payload?: {
+      id?: string;
+      status?: string;
+      meetingUrl?: string | null;
+    }) => {
+      if (!payload || payload.id !== consultation.id || !payload.status) return;
+      const nextStatus = payload.status;
+      const isTerminal = ['COMPLETED', 'CANCELLED', 'EXPIRED', 'DOCTOR_MISSED'].includes(nextStatus);
+      setRoom(previous => ({
+        id: consultation.id,
+        status: nextStatus,
+        isDoctorStarted: nextStatus === 'IN_PROGRESS',
+        meetingUrl: isTerminal
+          ? null
+          : payload.meetingUrl ?? previous?.meetingUrl ?? consultation.meetingUrl ?? null,
+      }));
+    };
+    socket.on('consultation_updated', handleUpdate);
+    return () => {
+      socket.off('consultation_updated', handleUpdate);
+    };
+  }, [socket, consultation]);
 
   useEffect(() => {
     let active = true;
@@ -53,6 +84,28 @@ export function ConsultationVideoRoomModal({ consultation, patientName, onClose 
         const result = await joinPatientConsultationRoom(consultation.id);
         if (active) {
           setRoom(previous => previous?.status === result.status && previous.meetingUrl === result.meetingUrl ? previous : result);
+          if (result.status && result.status !== consultation.status) {
+            queryClient.setQueryData<PatientConsultation[]>(
+              queryKeys.consultations.myList,
+              old =>
+                Array.isArray(old)
+                  ? old.map(item =>
+                      item.id === consultation.id
+                        ? {
+                            ...item,
+                            status: result.status,
+                            meetingUrl: ['COMPLETED', 'CANCELLED', 'EXPIRED', 'DOCTOR_MISSED'].includes(result.status)
+                              ? null
+                              : result.meetingUrl ?? item.meetingUrl,
+                          }
+                        : item,
+                    )
+                  : old,
+            );
+            void queryClient.invalidateQueries({
+              queryKey: queryKeys.consultations.myList,
+            });
+          }
           setError(null);
         }
       } catch (fetchError) {
@@ -65,7 +118,7 @@ export function ConsultationVideoRoomModal({ consultation, patientName, onClose 
     fetchRoom();
     const timer = setInterval(fetchRoom, 2500);
     return () => { active = false; clearInterval(timer); };
-  }, [consultation.id, retryNonce]);
+  }, [consultation.id, consultation.status, queryClient, retryNonce]);
 
   const requestMedia = async () => {
     if (Platform.OS !== 'android') return;

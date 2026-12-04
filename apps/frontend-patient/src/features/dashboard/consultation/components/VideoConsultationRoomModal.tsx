@@ -1,7 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { joinPatientConsultationRoom } from "../api";
+import {
+  applyConsultationUpdateToCache,
+  consultationQueryKeys,
+} from "../hooks/useConsultationQueries";
+import { isTerminalConsultationStatus } from "../realtimeSync";
 import type { PatientConsultationItem } from "../types";
 import { useAppSelector } from "@/providers";
 import { useSocketEvent } from "@/service/ws/useSocket";
@@ -39,6 +45,7 @@ export function VideoConsultationRoomModal({
   consultation,
   onClose,
 }: VideoConsultationRoomModalProps) {
+  const queryClient = useQueryClient();
   const { user } = useAppSelector((state) => state.login);
   const patientFullName = user?.fullName || "Bệnh nhân";
 
@@ -53,7 +60,59 @@ export function VideoConsultationRoomModal({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [callElapsed, setCallElapsed] = useState(0);
-  const [autoCloseCountdown, setAutoCloseCountdown] = useState<number | null>(null);
+  const [remainingCloseSeconds, setRemainingCloseSeconds] = useState(4);
+  const onCloseRef = useRef(onClose);
+  const lastSyncedStatusRef = useRef<string>(consultation.status);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  const syncStatusToQueryCache = useCallback(
+    (nextStatus?: string, nextMeetingUrl?: string | null) => {
+      if (!nextStatus) return;
+      const typedStatus = nextStatus as PatientConsultationItem["status"];
+      const normalizedMeetingUrl = isTerminalConsultationStatus(nextStatus)
+        ? null
+        : nextMeetingUrl;
+
+      applyConsultationUpdateToCache(queryClient, {
+        id: consultation.id,
+        status: typedStatus,
+        ...(normalizedMeetingUrl !== undefined
+          ? { meetingUrl: normalizedMeetingUrl }
+          : {}),
+      });
+
+      if (lastSyncedStatusRef.current !== nextStatus) {
+        lastSyncedStatusRef.current = nextStatus;
+        void queryClient.invalidateQueries({
+          queryKey: consultationQueryKeys.all,
+        });
+      }
+    },
+    [consultation.id, queryClient],
+  );
+
+  // Kết hợp trạng thái cục bộ với cache realtime từ danh sách bên ngoài
+  const effectiveStatus = isTerminalConsultationStatus(status)
+    ? status
+    : isTerminalConsultationStatus(consultation.status)
+      ? consultation.status
+      : status === "IN_PROGRESS" || consultation.status === "IN_PROGRESS"
+        ? "IN_PROGRESS"
+        : status;
+
+  const effectiveDoctorStarted =
+    effectiveStatus === "IN_PROGRESS" &&
+    (isDoctorStarted || consultation.status === "IN_PROGRESS");
+
+  const effectiveMeetingUrl = isTerminalConsultationStatus(effectiveStatus)
+    ? null
+    : meetingUrl || consultation.meetingUrl || null;
+
+  const autoCloseCountdown =
+    effectiveStatus === "COMPLETED" ? remainingCloseSeconds : null;
 
   // Khóa thanh cuộn trang web khi mở phòng video
   useEffect(() => {
@@ -71,27 +130,30 @@ export function VideoConsultationRoomModal({
 
   // Tự động đóng modal sau 4 giây khi Bác sĩ kết thúc ca tư vấn
   useEffect(() => {
-    if (status === "COMPLETED") {
-      setAutoCloseCountdown(4);
-      const interval = setInterval(() => {
-        setAutoCloseCountdown((prev) => {
-          if (prev === null || prev <= 1) {
-            clearInterval(interval);
-            onClose();
-            return 0;
-          }
-          return prev - 1;
-        });
-      }, 1000);
-      return () => clearInterval(interval);
+    if (effectiveStatus !== "COMPLETED") return;
+    const interval = setInterval(() => {
+      setRemainingCloseSeconds((prev) => {
+        if (prev <= 1) {
+          clearInterval(interval);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [effectiveStatus]);
+
+  useEffect(() => {
+    if (effectiveStatus === "COMPLETED" && remainingCloseSeconds === 0) {
+      onCloseRef.current();
     }
-  }, [status, onClose]);
+  }, [effectiveStatus, remainingCloseSeconds]);
 
   // Lắng nghe realtime sự kiện từ Bác sĩ (Bắt đầu cuộc gọi, Kết thúc cuộc gọi)
   useSocketEvent<{
     id: string;
     status: string;
-    meetingUrl?: string;
+    meetingUrl?: string | null;
   }>("consultation_updated", (data) => {
     if (data.id === consultation.id) {
       if (data.status) {
@@ -103,70 +165,75 @@ export function VideoConsultationRoomModal({
           setMeetingUrl(data.meetingUrl);
         }
       }
-      if (data.status === "COMPLETED" || data.status === "CANCELLED") {
+      if (isTerminalConsultationStatus(data.status)) {
         setIsDoctorStarted(false);
+        setMeetingUrl(null);
       }
+      syncStatusToQueryCache(data.status, data.meetingUrl);
     }
   });
 
-  const fetchRoomData = async (isInitial = false) => {
-    try {
-      const res = await joinPatientConsultationRoom(consultation.id);
-      if (res.meetingUrl) {
-        setMeetingUrl(res.meetingUrl);
+  const fetchRoomData = useCallback(
+    async (isInitial = false) => {
+      try {
+        const res = await joinPatientConsultationRoom(consultation.id);
+        if (isTerminalConsultationStatus(res.status)) {
+          setIsDoctorStarted(false);
+          setMeetingUrl(null);
+        } else {
+          if (res.meetingUrl) {
+            setMeetingUrl(res.meetingUrl);
+          }
+          if (res.status === "IN_PROGRESS" || res.isDoctorStarted) {
+            setIsDoctorStarted(true);
+          }
+        }
+        if (res.status) {
+          setStatus(res.status);
+          syncStatusToQueryCache(res.status, res.meetingUrl);
+        }
+        setError(null);
+      } catch (err: unknown) {
+        const msg = getApiErrorMessage(err, "Không thể kết nối phòng tư vấn.");
+        if (isInitial) {
+          setError(msg);
+        } else {
+          console.warn("Polling consultation room warning:", msg);
+        }
+      } finally {
+        if (isInitial) {
+          setLoading(false);
+        }
       }
-      if (res.status) {
-        setStatus(res.status);
-      }
-      if (res.status === "IN_PROGRESS" || res.isDoctorStarted) {
-        setIsDoctorStarted(true);
-      } else if (res.status === "COMPLETED" || res.status === "CANCELLED") {
-        setIsDoctorStarted(false);
-      }
-      setError(null);
-    } catch (err: unknown) {
-      const msg = getApiErrorMessage(err, "Không thể kết nối phòng tư vấn.");
-      if (isInitial) {
-        setError(msg);
-      } else {
-        console.warn("Polling consultation room warning:", msg);
-      }
-    } finally {
-      if (isInitial) {
-        setLoading(false);
-      }
-    }
-  };
+    },
+    [consultation.id, syncStatusToQueryCache],
+  );
 
   useEffect(() => {
-    void fetchRoomData(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [consultation.id]);
+    const timer = setTimeout(() => {
+      void fetchRoomData(true);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [fetchRoomData]);
 
   // Polling liên tục mỗi 2.5 giây (kể cả khi đang gọi) để tự động cập nhật ngay khi Bác sĩ bắt đầu hoặc kết thúc
   useEffect(() => {
-    if (
-      status === "COMPLETED" ||
-      status === "CANCELLED" ||
-      status === "EXPIRED" ||
-      status === "DOCTOR_MISSED"
-    ) {
+    if (isTerminalConsultationStatus(effectiveStatus)) {
       return;
     }
     const pollInterval = setInterval(() => {
       void fetchRoomData(false);
     }, 2500);
     return () => clearInterval(pollInterval);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status]);
+  }, [effectiveStatus, fetchRoomData]);
 
   useEffect(() => {
-    if (!isDoctorStarted || status !== "IN_PROGRESS") return;
+    if (!effectiveDoctorStarted || effectiveStatus !== "IN_PROGRESS") return;
     const interval = setInterval(() => {
       setCallElapsed((prev) => prev + 1);
     }, 1000);
     return () => clearInterval(interval);
-  }, [isDoctorStarted, status]);
+  }, [effectiveDoctorStarted, effectiveStatus]);
 
   const formatElapsed = (sec: number) => {
     const mins = Math.floor(sec / 60);
@@ -174,8 +241,8 @@ export function VideoConsultationRoomModal({
     return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
   };
 
-  const finalIframeUrl = meetingUrl
-    ? buildPatientJitsiUrl(meetingUrl, patientFullName)
+  const finalIframeUrl = effectiveMeetingUrl
+    ? buildPatientJitsiUrl(effectiveMeetingUrl, patientFullName)
     : null;
 
   return (
@@ -192,12 +259,12 @@ export function VideoConsultationRoomModal({
                 <h3 className="font-bold text-white text-base sm:text-lg">
                   {consultation.doctorName || "Bác sĩ Chuyên khoa"}
                 </h3>
-                {isDoctorStarted && status === "IN_PROGRESS" ? (
+                {effectiveDoctorStarted && effectiveStatus === "IN_PROGRESS" ? (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
                     <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
                     Đang Trong Cuộc Gọi
                   </span>
-                ) : status === "COMPLETED" ? (
+                ) : effectiveStatus === "COMPLETED" ? (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-500/20 text-slate-300 border border-slate-500/30">
                     Đã Hoàn Thành
                   </span>
@@ -210,7 +277,7 @@ export function VideoConsultationRoomModal({
               </div>
               <p className="text-xs text-slate-400">
                 Thời lượng: {consultation.durationMinutes} phút
-                {isDoctorStarted && status === "IN_PROGRESS" && (
+                {effectiveDoctorStarted && effectiveStatus === "IN_PROGRESS" && (
                   <>
                     {" "}· Đã tư vấn:{" "}
                     <span className="font-mono text-emerald-400 font-bold">
@@ -241,7 +308,7 @@ export function VideoConsultationRoomModal({
                   d="M6 18L18 6M6 6l12 12"
                 />
               </svg>
-              {isDoctorStarted && status === "IN_PROGRESS"
+              {effectiveDoctorStarted && effectiveStatus === "IN_PROGRESS"
                 ? "Rời Phòng Gọi"
                 : "Rời Phòng Chờ"}
             </button>
@@ -283,7 +350,7 @@ export function VideoConsultationRoomModal({
                 Đóng
               </button>
             </div>
-          ) : status === "COMPLETED" ? (
+          ) : effectiveStatus === "COMPLETED" ? (
             /* Trạng thái Bác sĩ đã kết thúc ca khám */
             <div className="flex flex-col items-center justify-center gap-4 p-8 text-center max-w-lg animate-in zoom-in-95 duration-200">
               <div className="w-16 h-16 rounded-3xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center border border-emerald-500/30">
@@ -322,7 +389,7 @@ export function VideoConsultationRoomModal({
                 Đóng Cửa Sổ Ngay
               </button>
             </div>
-          ) : status === "CANCELLED" || status === "EXPIRED" ? (
+          ) : effectiveStatus === "CANCELLED" || effectiveStatus === "EXPIRED" ? (
             /* Trạng thái Buổi tư vấn đã bị hủy hoặc hết hạn */
             <div className="flex flex-col items-center justify-center gap-4 p-8 text-center max-w-lg animate-in zoom-in-95 duration-200">
               <div className="w-16 h-16 rounded-3xl bg-rose-500/20 text-rose-400 flex items-center justify-center border border-rose-500/30">
@@ -356,7 +423,7 @@ export function VideoConsultationRoomModal({
                 Đóng Cửa Sổ
               </button>
             </div>
-          ) : status === "DOCTOR_MISSED" ? (
+          ) : effectiveStatus === "DOCTOR_MISSED" ? (
             /* Trạng thái Bác sĩ vắng mặt */
             <div className="flex flex-col items-center justify-center gap-4 p-8 text-center max-w-lg animate-in zoom-in-95 duration-200">
               <div className="w-16 h-16 rounded-3xl bg-amber-500/20 text-amber-400 flex items-center justify-center border border-amber-500/30">
@@ -390,7 +457,7 @@ export function VideoConsultationRoomModal({
                 Đóng Cửa Sổ
               </button>
             </div>
-          ) : !isDoctorStarted || status !== "IN_PROGRESS" ? (
+          ) : !effectiveDoctorStarted || effectiveStatus !== "IN_PROGRESS" ? (
             /* Giao diện PHÒNG CHỜ (Waiting Room) chuyên nghiệp khi Bác sĩ chưa bắt đầu */
             <div className="flex flex-col items-center justify-center gap-6 p-6 sm:p-10 text-center max-w-lg animate-in fade-in duration-300">
               {/* Radar pulse animation */}

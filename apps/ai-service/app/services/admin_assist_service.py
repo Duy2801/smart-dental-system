@@ -18,7 +18,7 @@ ADMIN_CONTENT_SYSTEM = """Bạn là chuyên viên nội dung cho một phòng kh
 Nhiệm vụ: soạn nội dung giới thiệu ngắn gọn, chuyên nghiệp, dễ hiểu cho bệnh nhân.
 
 Quy tắc bắt buộc:
-- Viết tiếng Việt có dấu, giọng văn lịch sự, trung thực, không phóng đại.
+- Viết 100% tiếng Việt có dấu, giọng văn lịch sự, trung thực, không phóng đại; tuyệt đối không chèn ký tự ngoại ngữ hay cụm dịch ngoặc tiếng Anh.
 - KHÔNG nêu giá tiền, con số phần trăm giảm giá, ngày tháng, hay cam kết kết quả điều trị
   (ví dụ "đảm bảo 100%", "vĩnh viễn", "không đau tuyệt đối").
 - KHÔNG bịa tên bác sĩ, thương hiệu thiết bị, chứng nhận hay số liệu thống kê.

@@ -48,7 +48,7 @@ describe('VideoConsultationService', () => {
       id: 'doctor-1',
       specialization: 'Chỉnh nha',
       avatarUrl: null,
-      user: { fullName: 'BS. Trần Văn B' },
+      user: { id: 'user-doc-1', fullName: 'BS. Trần Văn B' },
     },
   };
 
@@ -115,7 +115,10 @@ describe('VideoConsultationService', () => {
 
     paymentServiceMock = {};
     clinicConfigServiceMock = {};
-    eventsGatewayMock = { emitToUser: jest.fn() };
+    eventsGatewayMock = {
+      emitToUser: jest.fn(),
+      emitToRoom: jest.fn(),
+    };
     redisMock = {
       del: jest.fn(),
       get: jest.fn(),
@@ -329,6 +332,52 @@ describe('VideoConsultationService', () => {
         'https://meet.darmstadt.social/sds-consult-consult-1',
       );
       expect(result.roomPin).toBeNull();
+      expect(eventsGatewayMock.emitToUser).toHaveBeenCalledWith(
+        'user-pat-1',
+        'consultation_updated',
+        expect.objectContaining({
+          id: 'consult-1',
+          status: VideoConsultationStatus.IN_PROGRESS,
+          meetingUrl: 'https://meet.darmstadt.social/sds-consult-consult-1',
+        }),
+      );
+      expect(eventsGatewayMock.emitToUser).toHaveBeenCalledWith(
+        'user-doc-1',
+        'consultation_updated',
+        expect.objectContaining({
+          id: 'consult-1',
+          status: VideoConsultationStatus.IN_PROGRESS,
+        }),
+      );
+    });
+
+    it('emits realtime consultation_updated to patient and doctor when completing an in-progress consultation', async () => {
+      prismaMock.videoConsultation.findUnique.mockResolvedValueOnce({
+        ...sampleConsultation,
+        status: VideoConsultationStatus.IN_PROGRESS,
+      });
+
+      const result = await service.complete('consult-1', doctorUser);
+
+      expect(result.status).toBe(VideoConsultationStatus.COMPLETED);
+      expect(eventsGatewayMock.emitToUser).toHaveBeenCalledWith(
+        'user-pat-1',
+        'consultation_updated',
+        expect.objectContaining({
+          id: 'consult-1',
+          status: VideoConsultationStatus.COMPLETED,
+          meetingUrl: null,
+        }),
+      );
+      expect(eventsGatewayMock.emitToUser).toHaveBeenCalledWith(
+        'user-doc-1',
+        'consultation_updated',
+        expect.objectContaining({
+          id: 'consult-1',
+          status: VideoConsultationStatus.COMPLETED,
+          meetingUrl: null,
+        }),
+      );
     });
 
     it('allows a patient to join the waiting room before the doctor starts', async () => {

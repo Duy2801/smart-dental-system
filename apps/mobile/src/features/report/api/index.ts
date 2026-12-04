@@ -74,8 +74,9 @@ function determineStepStatus(
 function getPaymentStatusLabel(status?: string): string {
   const s = (status || '').toUpperCase();
   if (s === 'PAID') return 'Đã thanh toán';
-  if (s === 'PARTIAL') return 'Thanh toán một phần';
-  return 'Chờ thanh toán';
+  if (s === 'WAIVED') return 'Miễn phí';
+  if (s === 'PARTIALLY_PAID' || s === 'PARTIAL') return 'Thanh toán một phần';
+  return 'Chưa thanh toán';
 }
 
 export function cleanRecordTitle(

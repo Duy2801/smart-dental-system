@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { cn } from "@/src/lib/utils/cn";
 import { Header } from "@/src/components/layout/header";
 import Link from "next/link";
@@ -16,16 +16,25 @@ import apiClient from "@/src/lib/api/client";
 import { useAppDialog } from "@/src/providers/app-dialog-provider";
 import { getDoctorInfoFromCookie } from "@/src/lib/doctor/session";
 import { getApiErrorMessage } from "@/src/lib/utils/api-error";
+import {
+  useConsultationSocket,
+  type ConsultationSocketPayload,
+} from "@/src/hooks/use-consultation-socket";
 
 type AppointmentStatus =
   | "PENDING"
   | "CONFIRMED"
+  | "CANCELLATION_REQUESTED"
   | "CHECKED_IN"
   | "IN_PROGRESS"
   | "COMPLETED"
   | "CANCELLED"
   | "NO_SHOW"
-  | "SCHEDULED";
+  | "RESCHEDULED"
+  | "SCHEDULED"
+  | "PENDING_PAYMENT"
+  | "EXPIRED"
+  | "DOCTOR_MISSED";
 
 type TodayAppointment = {
   id: string;
@@ -59,18 +68,30 @@ type RawVideoConsultation = {
   patientName: string;
   scheduledAt: string;
   durationMinutes: number;
-  status: "SCHEDULED" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+  status:
+    | "PENDING_PAYMENT"
+    | "SCHEDULED"
+    | "IN_PROGRESS"
+    | "COMPLETED"
+    | "CANCELLED"
+    | "EXPIRED"
+    | "DOCTOR_MISSED";
 };
 
 const statusConfig: Record<TodayAppointment["status"], { label: string; color: string }> = {
   PENDING: { label: "Chờ xác nhận", color: "bg-amber-100 text-amber-700 border-amber-200" },
   CONFIRMED: { label: "Đã xác nhận", color: "bg-blue-100 text-blue-700 border-blue-200" },
+  CANCELLATION_REQUESTED: { label: "Chờ xác nhận hủy", color: "bg-rose-100 text-rose-700 border-rose-200" },
   CHECKED_IN: { label: "Đã check-in", color: "bg-violet-100 text-violet-700 border-violet-200" },
   IN_PROGRESS: { label: "Đang khám", color: "bg-orange-100 text-orange-700 border-orange-200" },
   COMPLETED: { label: "Đã hoàn thành", color: "bg-green-100 text-green-700 border-green-200" },
   CANCELLED: { label: "Đã hủy", color: "bg-red-100 text-red-600 border-red-200" },
   NO_SHOW: { label: "Không đến", color: "bg-slate-100 text-slate-600 border-slate-200" },
+  RESCHEDULED: { label: "Đã đổi lịch", color: "bg-orange-100 text-orange-700 border-orange-200" },
   SCHEDULED: { label: "Sắp tới", color: "bg-blue-100 text-blue-700 border-blue-200" },
+  PENDING_PAYMENT: { label: "Chờ thanh toán", color: "bg-amber-100 text-amber-700 border-amber-200" },
+  EXPIRED: { label: "Đã hết hạn", color: "bg-slate-100 text-slate-600 border-slate-200" },
+  DOCTOR_MISSED: { label: "Bác sĩ vắng mặt", color: "bg-red-100 text-red-600 border-red-200" },
 };
 
 const WAITING_STATUSES = ["PENDING", "CONFIRMED", "CHECKED_IN", "SCHEDULED"];
@@ -131,17 +152,21 @@ export default function DoctorDashboardPage() {
     year: "numeric",
   });
 
-  const fetchDashboard = async () => {
+  const fetchDashboard = useCallback(async (options?: { silent?: boolean }) => {
     const { doctorId, fullName } = getDoctorInfoFromCookie();
     setDoctorName(fullName);
     if (!doctorId) {
-      setError("Không tìm thấy thông tin bác sĩ. Vui lòng đăng nhập lại.");
-      setLoading(false);
+      if (!options?.silent) {
+        setError("Không tìm thấy thông tin bác sĩ. Vui lòng đăng nhập lại.");
+        setLoading(false);
+      }
       return;
     }
 
-    setLoading(true);
-    setError(null);
+    if (!options?.silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const date = todayDateStr();
       const [apptRes, vcRes] = await Promise.all([
@@ -193,11 +218,15 @@ export default function DoctorDashboardPage() {
       const merged = [...offlineList, ...onlineList].sort((a, b) => a.sortTime - b.sortTime);
       setAppointments(merged);
     } catch {
-      setError("Không thể tải dữ liệu. Vui lòng thử lại.");
+      if (!options?.silent) {
+        setError("Không thể tải dữ liệu. Vui lòng thử lại.");
+      }
     } finally {
-      setLoading(false);
+      if (!options?.silent) {
+        setLoading(false);
+      }
     }
-  };
+  }, []);
 
   const handleStartAppointment = async (id: string) => {
     setActionLoading(id);
@@ -232,8 +261,29 @@ export default function DoctorDashboardPage() {
   };
 
   useEffect(() => {
-    fetchDashboard();
-  }, []);
+    const timer = setTimeout(() => {
+      void fetchDashboard();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [fetchDashboard]);
+
+  const handleSocketConsultationUpdated = useCallback(
+    (payload: ConsultationSocketPayload) => {
+      if (payload.id && payload.status) {
+        setAppointments((prev) =>
+          prev.map((item) =>
+            item.type === "ONLINE" && item.id === payload.id
+              ? { ...item, status: payload.status! }
+              : item,
+          ),
+        );
+      }
+      void fetchDashboard({ silent: true });
+    },
+    [fetchDashboard],
+  );
+
+  useConsultationSocket(handleSocketConsultationUpdated);
 
   const totalCount = appointments.length;
   const waitingCount = appointments.filter((a) => WAITING_STATUSES.includes(a.status)).length;
@@ -276,7 +326,7 @@ export default function DoctorDashboardPage() {
           <div className="flex items-center justify-between rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
             <span>{error}</span>
             <button
-              onClick={fetchDashboard}
+              onClick={() => void fetchDashboard()}
               className="flex items-center gap-1.5 font-semibold hover:underline"
             >
               <ArrowClockwise size={14} />
