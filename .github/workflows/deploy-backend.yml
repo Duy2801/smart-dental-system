@@ -41,20 +41,15 @@ jobs:
           pnpm install --frozen-lockfile --filter "backend..."
           DATABASE_URL="postgresql://build:build@localhost:5432/build" pnpm --filter backend build
 
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: backend-build
-          path: |
-            apps/backend/dist/
-            apps/backend/prisma/generated/
-          if-no-files-found: error
-
-      - name: Tải build artifacts
-        uses: actions/download-artifact@v4
-        with:
-          name: backend-build
-          path: ./backend-build
+      - name: Chuẩn bị thư mục build để chép lên VM
+        run: |
+          set -e
+          test -f apps/backend/dist/src/main.js
+          test -d apps/backend/prisma/generated
+          rm -rf ./backend-build
+          mkdir -p ./backend-build/prisma
+          cp -a apps/backend/dist ./backend-build/dist
+          cp -a apps/backend/prisma/generated ./backend-build/prisma/generated
 
       - name: Cập nhật code trên VM
         uses: appleboy/ssh-action@v1.2.0
@@ -67,6 +62,7 @@ jobs:
             cd ~/smart-dental-system
             git fetch origin main
             git reset --hard origin/main
+            rm -rf apps/backend/dist apps/backend/prisma/generated
 
       - name: Chép build lên VM
         uses: appleboy/scp-action@v0.1.7
