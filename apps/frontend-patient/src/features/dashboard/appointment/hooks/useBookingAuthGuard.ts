@@ -2,7 +2,7 @@ import { useRouter } from "next/navigation";
 import { apiMe, apiRefresh } from "@/features/auth/api";
 import {
   login,
-  updateAccessToken,
+  updateSessionTokens,
   useAppDispatch,
 } from "@/providers";
 
@@ -21,14 +21,24 @@ export function useBookingAuthGuard({
 
     try {
       const refreshResponse = await apiRefresh();
-      const { accessToken: refreshedAccessToken } = refreshResponse.data;
-      dispatch(updateAccessToken(refreshedAccessToken));
-      const meResponse = await apiMe();
+      const {
+        accessToken: refreshedAccessToken,
+        refreshToken: refreshedRefreshToken,
+        user: refreshedUser,
+      } = refreshResponse.data;
+      dispatch(
+        updateSessionTokens({
+          accessToken: refreshedAccessToken,
+          refreshToken: refreshedRefreshToken,
+        }),
+      );
+      const user = refreshedUser ?? (await apiMe()).data;
 
       dispatch(
         login({
-          user: meResponse.data,
+          user,
           accessToken: refreshedAccessToken,
+          refreshToken: refreshedRefreshToken,
         }),
       );
 

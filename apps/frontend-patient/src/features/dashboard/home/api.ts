@@ -388,17 +388,23 @@ export function getDoctorBullets(doctor: HomeDoctorCard): string[] {
   return items;
 }
 
+export function isVisiblePublicDoctor(
+  doctor:
+    | { isActive?: boolean; user?: { status?: string | null } | null }
+    | null
+    | undefined,
+): boolean {
+  if (!doctor || doctor.isActive === false) return false;
+  const status = doctor.user?.status;
+  return !status || status === "ACTIVE";
+}
+
 export async function getHomeDoctors(): Promise<HomeDoctorCard[]> {
   try {
     const response = await getWithSummaryFallback<unknown>("/doctors");
     const raw = (response as { data?: unknown })?.data ?? response;
     const items = Array.isArray(raw) ? (raw as DoctorDto[]) : [];
-    const active = items
-      .filter(
-        (doctor) =>
-          doctor && doctor.isActive && doctor.user?.status !== "INACTIVE",
-      )
-      .map(mapDoctor);
+    const active = items.filter(isVisiblePublicDoctor).map(mapDoctor);
 
     return active.slice(0, 6).map((doc) => ({
       ...doc,
@@ -415,12 +421,7 @@ export async function getDoctors(): Promise<HomeDoctorCard[]> {
     const response = await getWithSummaryFallback<unknown>("/doctors");
     const raw = (response as { data?: unknown })?.data ?? response;
     const items = Array.isArray(raw) ? (raw as DoctorDto[]) : [];
-    const active = items
-      .filter(
-        (doctor) =>
-          doctor && doctor.isActive && doctor.user?.status !== "INACTIVE",
-      )
-      .map(mapDoctor);
+    const active = items.filter(isVisiblePublicDoctor).map(mapDoctor);
 
     return active.map((doc) => ({
       ...doc,
@@ -432,10 +433,26 @@ export async function getDoctors(): Promise<HomeDoctorCard[]> {
   }
 }
 
-export async function getDoctorDetail(id: string) {
-  const response = await apiClient.get<DoctorDto>(`/doctors/${id}`);
-  const data = (response as unknown as { data: DoctorDto }).data || response;
-  return mapDoctorDetail(data as DoctorDto);
+export async function getDoctorDetail(id: string): Promise<DoctorDetail | null> {
+  try {
+    const response = await apiClient.get<DoctorDto>(`/doctors/${id}`);
+    const data = ((response as unknown as { data?: DoctorDto }).data ??
+      response) as DoctorDto | null | undefined;
+    if (!isVisiblePublicDoctor(data)) {
+      return null;
+    }
+    return mapDoctorDetail(data as DoctorDto);
+  } catch (error) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "response" in error &&
+      (error as { response?: { status?: number } }).response?.status === 404
+    ) {
+      return null;
+    }
+    throw error;
+  }
 }
 
 export async function getHomeClinicalCases(): Promise<HomeClinicalCase[]> {

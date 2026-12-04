@@ -293,7 +293,11 @@ export async function getAppointmentOptions(query: BookingOptionsQuery = {}) {
   return {
     services: servicesList.map(mapService),
     doctors: doctorsList
-      .filter(doctor => doctor.isActive && doctor.user?.status !== 'INACTIVE')
+      .filter(
+        doctor =>
+          doctor.isActive &&
+          (!doctor.user?.status || doctor.user.status === 'ACTIVE'),
+      )
       .map(mapDoctor),
     dates: datesList,
     timeSlots: timeSlotsList,

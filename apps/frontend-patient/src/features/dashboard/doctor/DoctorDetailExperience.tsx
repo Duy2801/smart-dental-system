@@ -126,9 +126,10 @@ export function DoctorDetailExperience({ doctorId }: { doctorId: string }) {
     queryKey: ["patient", "doctor-detail", doctorId],
     queryFn: () => getDoctorDetail(doctorId),
     enabled: Boolean(doctorId),
-    staleTime: 10 * 60 * 1000,
-    gcTime: 60 * 60 * 1000,
-    refetchOnWindowFocus: false,
+    staleTime: 30 * 1000,
+    gcTime: 10 * 60 * 1000,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
   });
 
   const visibleMedia = useMemo(() => doctor?.media.slice(0, 4) ?? [], [doctor]);

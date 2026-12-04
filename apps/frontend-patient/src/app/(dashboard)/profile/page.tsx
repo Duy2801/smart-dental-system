@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { LoginRequiredPanel } from "@/features/dashboard/common/LoginRequiredPanel";
 import { PatientPageSkeleton } from "@/features/dashboard/common/PatientSkeleton";
 import { clearClientAuth } from "@/features/auth/useLogout";
+import { isSessionRejected } from "@/lib/axios";
 import {
   apiGetPatientProfile,
   apiUpdatePatientProfile,
@@ -15,8 +16,8 @@ import type {
   ProfileFormState,
 } from "@/features/dashboard/profile/types";
 import {
-  login,
   logout,
+  updateUser,
   useAppDispatch,
   useAppSelector,
 } from "@/providers";
@@ -64,17 +65,14 @@ export default function ProfilePage() {
     queryFn: async () => {
       try {
         const meResponse = await apiGetPatientProfile();
-        dispatch(
-          login({
-            user: meResponse.data,
-            accessToken,
-          }),
-        );
+        dispatch(updateUser(meResponse.data));
 
         return meResponse.data;
       } catch (error) {
-        dispatch(logout());
-        clearClientAuth();
+        if (isSessionRejected(error)) {
+          dispatch(logout());
+          clearClientAuth();
+        }
         throw error;
       }
     },
@@ -111,7 +109,7 @@ export default function ProfilePage() {
         address: form.address.trim() || null,
       });
 
-      dispatch(login({ user: response.data, accessToken }));
+      dispatch(updateUser(response.data));
       queryClient.setQueryData(["patient", "profile"], response.data);
       await queryClient.invalidateQueries({ queryKey: ["patient", "profile"] });
 

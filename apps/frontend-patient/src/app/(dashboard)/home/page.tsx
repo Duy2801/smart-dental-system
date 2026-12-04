@@ -24,9 +24,9 @@ export const metadata: Metadata = {
   description: "Nha khoa kỹ thuật số chuyên sâu ứng dụng trí tuệ nhân tạo.",
 };
 
-// Revalidate the pre-rendered page in the background at most every 10 minutes,
-// matching the staleTime used by the client-side home queries.
-export const revalidate = 600;
+// Revalidate the pre-rendered page every 60 seconds so doctor/service visibility
+// changes propagate quickly alongside client background revalidation.
+export const revalidate = 60;
 
 export default async function PatientHomePage() {
   const queryClient = new QueryClient();

@@ -117,6 +117,7 @@ api.interceptors.response.use(
         await setItem(KEY_STORAGE.session, {
           ...session,
           accessToken: newAccessToken,
+          refreshToken: newRefreshToken ?? session.refreshToken,
         });
       }
       store.dispatch(updateAccessToken(newAccessToken));

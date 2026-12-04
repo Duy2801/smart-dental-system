@@ -302,7 +302,7 @@ export class ChatbotConversationService {
   async getInternalDoctors() {
     try {
       const doctors = await this.prisma.doctor.findMany({
-        where: { isActive: true },
+        where: { isActive: true, user: { status: 'ACTIVE' } },
         include: {
           user: { select: { fullName: true } },
           specializations: {

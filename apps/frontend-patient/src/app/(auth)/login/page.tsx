@@ -116,6 +116,7 @@ export default function LoginPage() {
         login({
           user: session.user,
           accessToken: session.accessToken,
+          refreshToken: session.refreshToken,
         }),
       );
       const redirectPath = getSafeRedirectPath();
@@ -190,6 +191,7 @@ export default function LoginPage() {
         login({
           user: session.user,
           accessToken: session.accessToken,
+          refreshToken: session.refreshToken,
         }),
       );
       const redirectPath = getSafeRedirectPath();

@@ -174,6 +174,7 @@ describe('VideoConsultationService', () => {
         id: 'doctor-off',
         isActive: true,
         acceptsVideoConsultation: false,
+        user: { status: 'ACTIVE' },
       });
       prismaMock.doctorAvailability.findMany.mockClear();
 
@@ -181,6 +182,19 @@ describe('VideoConsultationService', () => {
         service.getAvailableSlots('doctor-off', '2026-12-10', 30),
       ).resolves.toEqual([]);
       expect(prismaMock.doctorAvailability.findMany).not.toHaveBeenCalled();
+    });
+
+    it('rejects available slots for a locked (SUSPENDED) doctor', async () => {
+      prismaMock.doctor.findUnique.mockResolvedValue({
+        id: 'doctor-locked',
+        isActive: true,
+        acceptsVideoConsultation: true,
+        user: { status: 'SUSPENDED' },
+      });
+
+      await expect(
+        service.getAvailableSlots('doctor-locked', '2026-12-10', 30),
+      ).rejects.toThrow('Không tìm thấy bác sĩ');
     });
 
     it('returns no consultation slots when the doctor has no approved schedule', async () => {
@@ -195,6 +209,7 @@ describe('VideoConsultationService', () => {
       prismaMock.doctor.findUnique.mockResolvedValue({
         id: 'doctor-1',
         isActive: true,
+        user: { status: 'ACTIVE' },
       });
       clinicConfigServiceMock.getClinicConfig = jest.fn().mockResolvedValue({
         specialDates: [],
@@ -224,6 +239,7 @@ describe('VideoConsultationService', () => {
       prismaMock.doctor.findUnique.mockResolvedValue({
         id: 'doctor-1',
         isActive: true,
+        user: { status: 'ACTIVE' },
       });
       prismaMock.doctorAvailability.findMany
         .mockResolvedValueOnce([
@@ -409,7 +425,7 @@ describe('VideoConsultationService', () => {
         id: 'doctor-1',
         isActive: true,
         userId: 'doctor-user-1',
-        user: { fullName: 'Bác sĩ' },
+        user: { fullName: 'Bác sĩ', status: 'ACTIVE' },
       });
       prismaMock.doctorAvailability.findMany
         .mockResolvedValueOnce([
@@ -548,6 +564,7 @@ describe('VideoConsultationService', () => {
       prismaMock.doctor.findUnique.mockResolvedValue({
         id: 'doctor-1',
         isActive: true,
+        user: { fullName: 'Bác sĩ', status: 'ACTIVE' },
       });
       clinicConfigServiceMock.getClinicConfig = jest.fn().mockResolvedValue({
         specialDates: [],
@@ -570,6 +587,54 @@ describe('VideoConsultationService', () => {
           },
         ),
       ).rejects.toThrow('Bác sĩ không có lịch làm việc vào khung giờ này');
+    });
+
+    it('rejects consultation booking with a suspended doctor', async () => {
+      const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+      const date = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Ho_Chi_Minh',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(tomorrow);
+      const scheduledAt = new Date(`${date}T10:00:00+07:00`);
+
+      prismaMock.consultationPackage = {
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({ isActive: true, price: 200000 }),
+      };
+      prismaMock.patient.findUnique.mockResolvedValue({
+        id: 'patient-1',
+        fullName: 'Bệnh nhân',
+        user: { fullName: 'Bệnh nhân' },
+      });
+      prismaMock.doctor.findUnique.mockResolvedValue({
+        id: 'doctor-locked',
+        isActive: true,
+        user: { fullName: 'nguyen', status: 'SUSPENDED' },
+      });
+      clinicConfigServiceMock.getClinicConfig = jest.fn().mockResolvedValue({
+        specialDates: [],
+        lunchBreak: { isEnabled: false, start: '12:00', end: '13:30' },
+        businessHours: Array.from({ length: 7 }, (_, id) => ({
+          id,
+          isOpen: true,
+          start: '08:00',
+          end: '17:00',
+        })),
+      });
+
+      await expect(
+        service.createBooking(
+          { ...doctorUser, userId: 'patient-user-1', roles: ['PATIENT'] },
+          {
+            doctorId: 'doctor-locked',
+            scheduledAt: scheduledAt.toISOString(),
+            durationMinutes: 30,
+          },
+        ),
+      ).rejects.toThrow('Không tìm thấy bác sĩ');
     });
   });
 

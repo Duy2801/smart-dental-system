@@ -6,7 +6,13 @@ import axios, {
   InternalAxiosRequestConfig,
 } from "axios";
 import { logout, updateSessionTokens } from "@/providers";
-import { clearPatientSession } from "@/features/auth/session-storage";
+import {
+  clearPatientSession,
+  getStoredAccessToken,
+  getStoredRefreshToken,
+  saveRefreshedTokens,
+} from "@/features/auth/session-storage";
+import type { LoginUser } from "@/providers/loginSlice";
 import store from "@/providers/store";
 
 export interface ApiResponse<T = unknown> {
@@ -170,26 +176,86 @@ export async function getWithSummaryFallback<T>(
   }
 }
 
-let isRefreshing = false;
-let failedQueue: {
-  resolve: (token: string) => void;
-  reject: (error: unknown) => void;
-}[] = [];
-
-const processQueue = (error: unknown, token: string | null = null) => {
-  failedQueue.forEach((promise) => {
-    if (error) {
-      promise.reject(error);
-    } else {
-      promise.resolve(token as string);
-    }
-  });
-  failedQueue = [];
+export type RefreshedSessionPayload = {
+  accessToken: string;
+  refreshToken?: string;
+  user?: LoginUser;
 };
+
+const NON_REFRESHABLE_AUTH_PATHS = [
+  "/auth/login",
+  "/auth/google",
+  "/auth/register",
+  "/auth/verify-otp",
+  "/auth/resend-otp",
+  "/auth/forgot-password",
+  "/auth/reset-password",
+  "/auth/refresh",
+  "/auth/logout",
+];
+
+function isNonRefreshableAuthEndpoint(url?: string) {
+  if (!url) return false;
+  return NON_REFRESHABLE_AUTH_PATHS.some((path) => url.includes(path));
+}
+
+let inFlightRefreshPromise: Promise<ApiResponse<RefreshedSessionPayload>> | null =
+  null;
+
+/**
+ * Single-flight refresh dùng chung cho axios interceptor, AuthHydrator,
+ * SocketProvider và useBookingAuthGuard. Luôn gửi kèm cả httpOnly cookie
+ * (`withCredentials: true`) lẫn `Authorization: Bearer <refreshToken>` (nếu có)
+ * để không bị đăng xuất oan khi trình duyệt chặn cookie cross-site trên production.
+ */
+export function refreshPatientSession(): Promise<
+  ApiResponse<RefreshedSessionPayload>
+> {
+  if (inFlightRefreshPromise) {
+    return inFlightRefreshPromise;
+  }
+
+  const refreshToken =
+    getStoredRefreshToken() || store.getState().login.refreshToken || "";
+
+  inFlightRefreshPromise = axios
+    .post<ApiResponse<RefreshedSessionPayload>>(
+      `${API_ORIGIN}/api/v1/auth/refresh`,
+      {},
+      {
+        withCredentials: true,
+        timeout: 15000,
+        headers: refreshToken
+          ? { Authorization: `Bearer ${refreshToken}` }
+          : undefined,
+      },
+    )
+    .then((response) => {
+      const payload = response.data?.data;
+      if (!payload?.accessToken) {
+        throw new Error("Missing access token in refresh response");
+      }
+
+      const nextRefreshToken = payload.refreshToken || refreshToken || undefined;
+      saveRefreshedTokens(payload.accessToken, nextRefreshToken);
+      store.dispatch(
+        updateSessionTokens({
+          accessToken: payload.accessToken,
+          refreshToken: nextRefreshToken,
+        }),
+      );
+      return response.data;
+    })
+    .finally(() => {
+      inFlightRefreshPromise = null;
+    });
+
+  return inFlightRefreshPromise;
+}
 
 apiClient.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
-    const token = getAccessToken();
+    const token = getAccessToken() || getStoredAccessToken();
     if (token && config.headers) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -227,19 +293,51 @@ apiClient.interceptors.response.use(
 
     const originalRequest = error.config as InternalAxiosRequestConfig & {
       _retry?: boolean;
+      _retriedFromStorage?: boolean;
     };
 
     if (
       typeof window === "undefined" ||
-      originalRequest.url === "/auth/refresh"
+      isNonRefreshableAuthEndpoint(originalRequest?.url)
     ) {
-      clearAuthState();
       return Promise.reject(error);
     }
 
     // Khách chưa đăng nhập vẫn được xem trang công khai: chỉ đá về trang
     // đăng nhập khi người dùng đã có phiên và phiên đó hết hạn.
-    const hadSession = Boolean(getAccessToken());
+    const hadSession = Boolean(
+      getAccessToken() || getStoredAccessToken() || getStoredRefreshToken(),
+    );
+
+    if (!hadSession) {
+      return Promise.reject(error);
+    }
+
+    // Nếu tab khác hoặc socket vừa refresh thành công token mới hơn token vừa bị 401,
+    // thử gửi lại ngay với token mới đó trước khi gọi /auth/refresh.
+    const rawAuthHeader = String(originalRequest.headers?.Authorization ?? "");
+    const failedToken = rawAuthHeader.startsWith("Bearer ")
+      ? rawAuthHeader.slice(7)
+      : "";
+    const latestToken = getStoredAccessToken() || getAccessToken();
+    if (
+      !originalRequest._retriedFromStorage &&
+      latestToken &&
+      failedToken &&
+      latestToken !== failedToken
+    ) {
+      originalRequest._retriedFromStorage = true;
+      if (latestToken !== getAccessToken()) {
+        store.dispatch(
+          updateSessionTokens({
+            accessToken: latestToken,
+            refreshToken: getStoredRefreshToken() || undefined,
+          }),
+        );
+      }
+      originalRequest.headers.Authorization = `Bearer ${latestToken}`;
+      return apiClient(originalRequest);
+    }
 
     if (originalRequest._retry) {
       clearAuthState();
@@ -247,50 +345,20 @@ apiClient.interceptors.response.use(
       return Promise.reject(error);
     }
 
-    if (isRefreshing) {
-      return new Promise<string>((resolve, reject) => {
-        failedQueue.push({ resolve, reject });
-      })
-        .then((token) => {
-          originalRequest.headers.Authorization = `Bearer ${token}`;
-          return apiClient(originalRequest);
-        })
-        .catch((err: unknown) => Promise.reject(err));
-    }
-
     originalRequest._retry = true;
-    isRefreshing = true;
 
     try {
-      const response = await axios.post<ApiResponse<{ accessToken: string }>>(
-        `${API_ORIGIN}/api/v1/auth/refresh`,
-        {},
-        { withCredentials: true },
-      );
-
-      const { accessToken } = response.data.data;
-      store.dispatch(
-        updateSessionTokens({
-          accessToken,
-        }),
-      );
-
-      apiClient.defaults.headers.common.Authorization = `Bearer ${accessToken}`;
-      originalRequest.headers.Authorization = `Bearer ${accessToken}`;
-
-      processQueue(null, accessToken);
+      const refreshed = await refreshPatientSession();
+      originalRequest.headers.Authorization = `Bearer ${refreshed.data.accessToken}`;
       return apiClient(originalRequest);
     } catch (refreshError) {
-      processQueue(refreshError, null);
-      // Lỗi mạng / server đang khởi động lại / 5xx: giữ phiên, lần gọi sau thử lại.
+      // Lỗi mạng / timeout / server đang khởi động lại / Redis 503: giữ phiên, lần gọi sau thử lại.
       // Chỉ đăng xuất khi server thật sự từ chối refresh token (401/403).
       if (isSessionRejected(refreshError)) {
         clearAuthState();
-        if (hadSession) redirectToLogin();
+        redirectToLogin();
       }
       return Promise.reject(refreshError);
-    } finally {
-      isRefreshing = false;
     }
   },
 );

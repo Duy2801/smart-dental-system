@@ -16,9 +16,11 @@ import type {
   PatientProfileUser,
   ProfileFormState,
 } from "@/features/dashboard/profile/types";
+import { clearClientAuth } from "@/features/auth/useLogout";
+import { isSessionRejected } from "@/lib/axios";
 import {
-  login,
   logout,
+  updateUser,
   useAppDispatch,
   useAppSelector,
 } from "@/providers";
@@ -68,16 +70,14 @@ export default function EditProfilePage() {
     queryFn: async () => {
       try {
         const meResponse = await apiGetPatientProfile();
-        dispatch(
-          login({
-            user: meResponse.data,
-            accessToken,
-          }),
-        );
+        dispatch(updateUser(meResponse.data));
 
         return meResponse.data;
       } catch (error) {
-        dispatch(logout());
+        if (isSessionRejected(error)) {
+          dispatch(logout());
+          clearClientAuth();
+        }
         throw error;
       }
     },
@@ -116,7 +116,7 @@ export default function EditProfilePage() {
           .filter(Boolean),
       });
 
-      dispatch(login({ user: response.data, accessToken }));
+      dispatch(updateUser(response.data));
       queryClient.setQueryData(["patient", "profile"], response.data);
       await queryClient.invalidateQueries({ queryKey: ["patient", "profile"] });
       router.push("/profile");

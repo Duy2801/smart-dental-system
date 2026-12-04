@@ -19,6 +19,7 @@ store.subscribe(() => {
 
   const signature = JSON.stringify({
     accessToken: state.accessToken,
+    refreshToken: state.refreshToken,
     isAuthenticated: state.isAuthenticated,
     role: state.role,
     startDate: state.startDate,

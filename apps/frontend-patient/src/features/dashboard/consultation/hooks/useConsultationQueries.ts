@@ -46,9 +46,10 @@ export function useConsultationDoctorsQuery() {
   return useQuery({
     queryKey: consultationQueryKeys.doctors(),
     queryFn: getConsultationDoctors,
-    staleTime: 10 * 60 * 1000, // 10 minutes cache
-    gcTime: 60 * 60 * 1000,
-    refetchOnWindowFocus: false,
+    staleTime: 30 * 1000,
+    gcTime: 10 * 60 * 1000,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
   });
 }
 

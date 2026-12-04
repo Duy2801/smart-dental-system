@@ -29,6 +29,7 @@ type LocalizedRequest = Request & {
   locale?: 'en' | 'vi';
   user?: { sub: string; sid?: string };
   refreshToken?: string;
+  fallbackRefreshTokens?: string[];
 };
 
 @ApiTags('Auth')
@@ -39,27 +40,44 @@ export class AuthController {
     private readonly config: ConfigService,
   ) {}
 
-  private setRefreshCookie(response: Response, refreshToken: string) {
-    const isProduction =
+  private isSecureCookieContext(request?: Request): boolean {
+    if (
       process.env.NODE_ENV === 'production' ||
-      this.config.get<string>('NODE_ENV') === 'production';
+      this.config.get<string>('NODE_ENV') === 'production'
+    ) {
+      return true;
+    }
+    if (!request) return false;
+    const forwardedProto = request.headers['x-forwarded-proto'];
+    const proto = Array.isArray(forwardedProto)
+      ? forwardedProto[0]
+      : forwardedProto;
+    return Boolean(
+      request.secure || proto?.split(',')[0]?.trim().toLowerCase() === 'https',
+    );
+  }
+
+  private setRefreshCookie(
+    response: Response,
+    refreshToken: string,
+    request?: Request,
+  ) {
+    const useSecureCookie = this.isSecureCookieContext(request);
     response.cookie('refreshToken', refreshToken, {
       httpOnly: true,
-      secure: isProduction,
-      sameSite: isProduction ? 'none' : 'lax',
+      secure: useSecureCookie,
+      sameSite: useSecureCookie ? 'none' : 'lax',
       maxAge: 7 * 24 * 60 * 60 * 1000,
       path: '/api/v1',
     });
   }
 
-  private clearRefreshCookie(response: Response) {
-    const isProduction =
-      process.env.NODE_ENV === 'production' ||
-      this.config.get<string>('NODE_ENV') === 'production';
+  private clearRefreshCookie(response: Response, request?: Request) {
+    const useSecureCookie = this.isSecureCookieContext(request);
     response.clearCookie('refreshToken', {
       httpOnly: true,
-      secure: isProduction,
-      sameSite: isProduction ? 'none' : 'lax',
+      secure: useSecureCookie,
+      sameSite: useSecureCookie ? 'none' : 'lax',
       path: '/api/v1',
     });
   }
@@ -67,8 +85,9 @@ export class AuthController {
   private hideRefreshToken<T extends { refreshToken: string }>(
     session: T,
     response: Response,
+    request?: Request,
   ): T {
-    this.setRefreshCookie(response, session.refreshToken);
+    this.setRefreshCookie(response, session.refreshToken, request);
     return session;
   }
 
@@ -82,10 +101,11 @@ export class AuthController {
   @RateLimit(10, 60)
   async login(
     @Body() dto: LoginDto,
+    @Req() req: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
     const session = await this.auth.login(dto.email, dto.password);
-    return this.hideRefreshToken(session, response);
+    return this.hideRefreshToken(session, response, req);
   }
 
   @ApiBearerAuth()
@@ -105,8 +125,9 @@ export class AuthController {
     const session = await this.auth.refreshToken(
       req.user!.sub,
       req.refreshToken!,
+      req.fallbackRefreshTokens,
     );
-    return this.hideRefreshToken(session, response);
+    return this.hideRefreshToken(session, response, req);
   }
 
   @ApiBearerAuth()
@@ -120,7 +141,7 @@ export class AuthController {
     @Res({ passthrough: true }) response: Response,
   ) {
     const result = await this.auth.logout(req.user.userId, req.user.sessionId);
-    this.clearRefreshCookie(response);
+    this.clearRefreshCookie(response, req);
     return result;
   }
 
@@ -128,10 +149,11 @@ export class AuthController {
   @RateLimit(10, 60)
   async verifyOtp(
     @Body() dto: VerifyOtpDto,
+    @Req() req: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
     const session = await this.auth.verifyOtp(dto);
-    return this.hideRefreshToken(session, response);
+    return this.hideRefreshToken(session, response, req);
   }
 
   @Post('resend-otp')
@@ -156,6 +178,7 @@ export class AuthController {
   @RateLimit(20, 60)
   async googleLogin(
     @Body() dto: GoogleLoginDto,
+    @Req() req: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
     const rawToken = dto.idToken || dto.accessToken || dto.token;
@@ -163,6 +186,6 @@ export class AuthController {
       throw new BadRequestException('auth.google_token_required');
     }
     const session = await this.auth.loginWithGoogle(rawToken);
-    return this.hideRefreshToken(session, response);
+    return this.hideRefreshToken(session, response, req);
   }
 }

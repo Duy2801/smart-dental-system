@@ -163,7 +163,7 @@ export class ClinicConfigService {
   // (trước đây lặp tuần tự 7 ngày × số bác sĩ × 2 truy vấn nên rất chậm)
   private async syncDoctorWeeklyAvailability(businessHours: BusinessHourDto[]) {
     const doctors = await this.prisma.doctor.findMany({
-      where: { isActive: true },
+      where: { isActive: true, user: { status: 'ACTIVE' } },
       select: { id: true },
     });
 

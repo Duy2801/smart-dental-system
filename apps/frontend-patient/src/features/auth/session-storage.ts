@@ -1,12 +1,15 @@
 import type { LoginState } from "@/providers/loginSlice";
 
-const AUTH_STORAGE_KEY = "patient_auth";
+export const PATIENT_AUTH_STORAGE_KEY = "patient_auth";
 const ACCESS_TOKEN_KEY = "access_token";
+const REFRESH_TOKEN_KEY = "refresh_token";
+const LEGACY_REFRESH_TOKEN_KEY = "refreshToken";
 const USER_INFO_KEY = "user_info";
 const ROLE_KEY = "role";
 
 export type StoredPatientSession = {
   accessToken: string;
+  refreshToken?: string;
   role: string;
   startDate: string | null;
   user: NonNullable<LoginState["user"]>;
@@ -19,6 +22,65 @@ const isStoredPatientSession = (
 ): value is StoredPatientSession =>
   Boolean(value?.accessToken && value?.user && value?.role);
 
+export function getStoredAccessToken(): string | null {
+  if (!isBrowser()) return null;
+  return (
+    window.localStorage.getItem(ACCESS_TOKEN_KEY) ||
+    loadPatientSession()?.accessToken ||
+    null
+  );
+}
+
+export function getStoredRefreshToken(): string | null {
+  if (!isBrowser()) return null;
+  const direct =
+    window.localStorage.getItem(REFRESH_TOKEN_KEY) ||
+    window.localStorage.getItem(LEGACY_REFRESH_TOKEN_KEY);
+  if (direct) return direct;
+
+  const rawSession = window.localStorage.getItem(PATIENT_AUTH_STORAGE_KEY);
+  if (!rawSession) return null;
+  try {
+    const parsed = JSON.parse(rawSession) as Partial<StoredPatientSession>;
+    return typeof parsed?.refreshToken === "string" && parsed.refreshToken
+      ? parsed.refreshToken
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveRefreshedTokens(
+  accessToken: string,
+  refreshToken?: string,
+) {
+  if (!isBrowser() || !accessToken) return;
+
+  window.localStorage.setItem(ACCESS_TOKEN_KEY, accessToken);
+  if (refreshToken) {
+    window.localStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
+  }
+
+  const rawSession = window.localStorage.getItem(PATIENT_AUTH_STORAGE_KEY);
+  if (!rawSession) return;
+  try {
+    const parsed = JSON.parse(rawSession) as StoredPatientSession;
+    if (parsed && typeof parsed === "object") {
+      const nextSession: StoredPatientSession = {
+        ...parsed,
+        accessToken,
+        refreshToken: refreshToken || parsed.refreshToken,
+      };
+      window.localStorage.setItem(
+        PATIENT_AUTH_STORAGE_KEY,
+        JSON.stringify(nextSession),
+      );
+    }
+  } catch {
+    // Ignore malformed persisted session; Redux subscriber will rewrite it.
+  }
+}
+
 export function savePatientSession(state: LoginState) {
   if (!isBrowser()) return;
 
@@ -26,15 +88,26 @@ export function savePatientSession(state: LoginState) {
     return;
   }
 
+  const refreshToken = state.refreshToken || undefined;
   const session: StoredPatientSession = {
     accessToken: state.accessToken,
+    ...(refreshToken ? { refreshToken } : {}),
     role: state.role || state.user.roles?.[0] || "PATIENT",
     startDate: state.startDate,
     user: state.user,
   };
 
-  window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
+  window.localStorage.setItem(
+    PATIENT_AUTH_STORAGE_KEY,
+    JSON.stringify(session),
+  );
   window.localStorage.setItem(ACCESS_TOKEN_KEY, session.accessToken);
+  if (refreshToken) {
+    window.localStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
+  } else {
+    window.localStorage.removeItem(REFRESH_TOKEN_KEY);
+    window.localStorage.removeItem(LEGACY_REFRESH_TOKEN_KEY);
+  }
   window.localStorage.setItem(USER_INFO_KEY, JSON.stringify(session.user));
   window.localStorage.setItem(ROLE_KEY, session.role);
 }
@@ -42,13 +115,21 @@ export function savePatientSession(state: LoginState) {
 export function loadPatientSession() {
   if (!isBrowser()) return null;
 
-  const rawSession = window.localStorage.getItem(AUTH_STORAGE_KEY);
+  const storedRefresh =
+    window.localStorage.getItem(REFRESH_TOKEN_KEY) ||
+    window.localStorage.getItem(LEGACY_REFRESH_TOKEN_KEY) ||
+    undefined;
+
+  const rawSession = window.localStorage.getItem(PATIENT_AUTH_STORAGE_KEY);
   if (rawSession) {
     try {
       const session = JSON.parse(rawSession) as StoredPatientSession;
-      if (isStoredPatientSession(session)) return session;
+      if (isStoredPatientSession(session)) {
+        const refreshToken = session.refreshToken || storedRefresh;
+        return refreshToken ? { ...session, refreshToken } : session;
+      }
     } catch {
-      window.localStorage.removeItem(AUTH_STORAGE_KEY);
+      window.localStorage.removeItem(PATIENT_AUTH_STORAGE_KEY);
     }
   }
 
@@ -62,6 +143,7 @@ export function loadPatientSession() {
     const user = JSON.parse(rawUser) as StoredPatientSession["user"];
     const session: StoredPatientSession = {
       accessToken,
+      ...(storedRefresh ? { refreshToken: storedRefresh } : {}),
       role,
       startDate: null,
       user,
@@ -76,10 +158,10 @@ export function clearPatientSession() {
   if (!isBrowser()) return;
 
   [
-    AUTH_STORAGE_KEY,
+    PATIENT_AUTH_STORAGE_KEY,
     ACCESS_TOKEN_KEY,
-    "refreshToken",
-    "refresh_token",
+    LEGACY_REFRESH_TOKEN_KEY,
+    REFRESH_TOKEN_KEY,
     USER_INFO_KEY,
     ROLE_KEY,
   ].forEach((key) => {

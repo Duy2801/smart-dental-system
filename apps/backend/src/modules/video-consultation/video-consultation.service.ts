@@ -593,9 +593,14 @@ export class VideoConsultationService implements OnModuleInit {
 
       const doctor = await this.prisma.doctor.findUnique({
         where: { id: doctorId },
-        select: { id: true, isActive: true, acceptsVideoConsultation: true },
+        select: {
+          id: true,
+          isActive: true,
+          acceptsVideoConsultation: true,
+          user: { select: { status: true } },
+        },
       });
-      if (!doctor || !doctor.isActive) {
+      if (!doctor || !doctor.isActive || doctor.user?.status !== 'ACTIVE') {
         throw new NotFoundException('Không tìm thấy bác sĩ');
       }
       // Bác sĩ đã tắt nhận tư vấn: không mở slot mới. Lịch đã đặt vẫn được đổi giờ.
@@ -895,9 +900,9 @@ export class VideoConsultationService implements OnModuleInit {
 
         const doctor = await tx.doctor.findUnique({
           where: { id: dto.doctorId },
-          include: { user: { select: { fullName: true } } },
+          include: { user: { select: { fullName: true, status: true } } },
         });
-        if (!doctor || !doctor.isActive) {
+        if (!doctor || !doctor.isActive || doctor.user?.status !== 'ACTIVE') {
           throw new NotFoundException('Không tìm thấy bác sĩ tư vấn');
         }
 

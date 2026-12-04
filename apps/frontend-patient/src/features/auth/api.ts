@@ -1,4 +1,7 @@
-import apiClient from "@/lib/axios";
+import apiClient, {
+  refreshPatientSession,
+  type ApiResponse,
+} from "@/lib/axios";
 
 export type AuthUser = {
   id: string;
@@ -62,12 +65,19 @@ export type VerifyOtpBody = {
 export const apiLogin = (body: LoginBody) =>
   apiClient.post<AuthSession>("/auth/login", body);
 
-export const apiRefresh = () => apiClient.post<RefreshSession>("/auth/refresh");
+export const apiRefresh = (): Promise<ApiResponse<RefreshSession>> =>
+  refreshPatientSession() as Promise<ApiResponse<RefreshSession>>;
 
 export const apiMe = () => apiClient.get<AuthUser>("/auth/me");
 
-export const apiLogout = () =>
-  apiClient.post<{ message: string }>("/auth/logout");
+export const apiLogout = (accessToken?: string) =>
+  apiClient.post<{ message: string }>(
+    "/auth/logout",
+    undefined,
+    accessToken
+      ? { headers: { Authorization: `Bearer ${accessToken}` } }
+      : undefined,
+  );
 
 export const apiRegister = (body: RegisterBody) =>
   apiClient.post<{ message: string }>("/auth/register", body);

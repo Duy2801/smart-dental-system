@@ -303,7 +303,11 @@ export const getPatientDoctors = async (): Promise<PatientDoctor[]> => {
   const response = await api.get('/doctors');
 
   return getItems<AnyRecord>(response.data)
-    .filter(item => item.isActive !== false && item.user?.status !== 'INACTIVE')
+    .filter(
+      item =>
+        item.isActive !== false &&
+        (!item.user?.status || item.user.status === 'ACTIVE'),
+    )
     .map(item => {
       const name = item.user?.fullName || item.fullName || 'Bác sĩ nha khoa';
       return {
@@ -332,43 +336,58 @@ export const getPatientDoctors = async (): Promise<PatientDoctor[]> => {
 // Hồ sơ chi tiết một bác sĩ — cùng nguồn dữ liệu với trang /doctor/[id] trên web
 export const getPatientDoctorDetail = async (
   id: string,
-): Promise<PatientDoctorDetail> => {
-  const response = await api.get(`/doctors/${id}`);
-  const item = unwrapData<AnyRecord>(response) ?? {};
-  const name = item.user?.fullName || item.fullName || 'Bác sĩ nha khoa';
-  const reviews: AnyRecord[] = Array.isArray(item.reviews) ? item.reviews : [];
-  const averageRating = reviews.length
-    ? reviews.reduce((total, review) => total + asNumber(review.rating), 0) /
-      reviews.length
-    : 0;
+): Promise<PatientDoctorDetail | null> => {
+  try {
+    const response = await api.get(`/doctors/${id}`);
+    const item = unwrapData<AnyRecord>(response);
+    if (
+      !item ||
+      !item.id ||
+      item.isActive === false ||
+      (item.user?.status && item.user.status !== 'ACTIVE')
+    ) {
+      return null;
+    }
+    const name = item.user?.fullName || item.fullName || 'Bác sĩ nha khoa';
+    const reviews: AnyRecord[] = Array.isArray(item.reviews) ? item.reviews : [];
+    const averageRating = reviews.length
+      ? reviews.reduce((total, review) => total + asNumber(review.rating), 0) /
+        reviews.length
+      : 0;
 
-  return {
-    avatarUrl: item.avatarUrl || null,
-    bio:
-      item.bio ||
-      'Bác sĩ đang cập nhật phần giới thiệu chuyên môn và triết lý điều trị.',
-    bullets: [],
-    doctorCode: item.doctorCode,
-    id: String(item.id ?? id),
-    name,
-    specialization: item.specialization || 'Răng Hàm Mặt',
-    position: item.position || 'Bác sĩ điều trị',
-    workplace: item.workplace || 'Smart Dental',
-    yearsExperience: asNumber(item.yearsExperience),
-    initials: getInitials(name) || 'BS',
-    educations: Array.isArray(item.educations) ? item.educations : [],
-    certificates: Array.isArray(item.certificates) ? item.certificates : [],
-    media: Array.isArray(item.media) ? item.media : [],
-    reviews: reviews.map(review => ({
-      id: String(review.id),
-      rating: asNumber(review.rating),
-      comment: review.comment,
-      patientName: review.patient?.user?.fullName || 'Bệnh nhân ẩn danh',
-      serviceName:
-        review.appointment?.service?.name || 'Khám & Điều trị nha khoa',
-    })),
-    averageRating: Number(averageRating.toFixed(1)),
-  };
+    return {
+      avatarUrl: item.avatarUrl || null,
+      bio:
+        item.bio ||
+        'Bác sĩ đang cập nhật phần giới thiệu chuyên môn và triết lý điều trị.',
+      bullets: [],
+      doctorCode: item.doctorCode,
+      id: String(item.id ?? id),
+      name,
+      specialization: item.specialization || 'Răng Hàm Mặt',
+      position: item.position || 'Bác sĩ điều trị',
+      workplace: item.workplace || 'Smart Dental',
+      yearsExperience: asNumber(item.yearsExperience),
+      initials: getInitials(name) || 'BS',
+      educations: Array.isArray(item.educations) ? item.educations : [],
+      certificates: Array.isArray(item.certificates) ? item.certificates : [],
+      media: Array.isArray(item.media) ? item.media : [],
+      reviews: reviews.map(review => ({
+        id: String(review.id),
+        rating: asNumber(review.rating),
+        comment: review.comment,
+        patientName: review.patient?.user?.fullName || 'Bệnh nhân ẩn danh',
+        serviceName:
+          review.appointment?.service?.name || 'Khám & Điều trị nha khoa',
+      })),
+      averageRating: Number(averageRating.toFixed(1)),
+    };
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.status === 404) {
+      return null;
+    }
+    throw error;
+  }
 };
 
 export const getPatientPromotions = async (search?: string): Promise<PatientPromotion[]> => {

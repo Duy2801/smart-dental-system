@@ -265,6 +265,7 @@ export default function RegisterPage() {
         login({
           user: response.data.user,
           accessToken: response.data.accessToken,
+          refreshToken: response.data.refreshToken,
         }),
       );
       window.location.href = "/home";

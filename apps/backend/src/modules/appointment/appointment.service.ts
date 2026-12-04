@@ -2020,7 +2020,10 @@ export class AppointmentService implements OnModuleInit, OnModuleDestroy {
       input.patientId
         ? this.prisma.patient.findUnique({ where: { id: input.patientId } })
         : Promise.resolve(null),
-      this.prisma.doctor.findUnique({ where: { id: input.doctorId } }),
+      this.prisma.doctor.findUnique({
+        where: { id: input.doctorId },
+        include: { user: { select: { status: true } } },
+      }),
       this.prisma.treatmentMethod.findUnique({
         where: { id: input.treatmentMethodId },
         include: { service: true },
@@ -2030,7 +2033,7 @@ export class AppointmentService implements OnModuleInit, OnModuleDestroy {
     if (input.patientId && !patient) {
       throw new BadRequestException('patient.not_found');
     }
-    if (!doctor || !doctor.isActive) {
+    if (!doctor || !doctor.isActive || doctor.user?.status !== 'ACTIVE') {
       throw new BadRequestException('doctor.unavailable');
     }
     if (

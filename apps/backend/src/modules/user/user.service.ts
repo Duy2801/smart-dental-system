@@ -8,7 +8,9 @@ import { ConfigService } from '@nestjs/config';
 import { plainToInstance } from 'class-transformer';
 import * as bcrypt from 'bcryptjs';
 import { uploadSupportAttachment } from '../../common/cloudinary';
+import { invalidateDoctorVisibilityCaches } from '../../common/doctor-cache';
 import { PrismaService } from '../prisma/prisma.service';
+import { RedisService } from '../redis/redis.service';
 import { CreateStaffUserDto } from './dto/create-staff-user.dto';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -39,6 +41,7 @@ export class UserService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
+    private readonly redis: RedisService,
   ) {}
 
   private toResponse(user: object) {
@@ -311,7 +314,7 @@ export class UserService {
         nextRoleId = role.id;
       }
 
-      return tx.user.update({
+      const updatedUser = await tx.user.update({
         where: { id },
         data: {
           ...data,
@@ -322,17 +325,38 @@ export class UserService {
           passwordHash: password ? await bcrypt.hash(password, 10) : undefined,
         },
       });
+
+      if (data.status !== undefined) {
+        await tx.doctor.updateMany({
+          where: { userId: id },
+          data: { isActive: data.status === 'ACTIVE' },
+        });
+      }
+
+      return updatedUser;
     });
+
+    if (data.status !== undefined || data.fullName !== undefined) {
+      await invalidateDoctorVisibilityCaches(this.redis);
+    }
 
     return this.toResponse(user);
   }
 
   async remove(id: string) {
     await this.findOne(id);
-    const user = await this.prisma.user.update({
-      where: { id },
-      data: { status: 'INACTIVE' },
+    const user = await this.prisma.$transaction(async (tx) => {
+      const updatedUser = await tx.user.update({
+        where: { id },
+        data: { status: 'INACTIVE' },
+      });
+      await tx.doctor.updateMany({
+        where: { userId: id },
+        data: { isActive: false },
+      });
+      return updatedUser;
     });
+    await invalidateDoctorVisibilityCaches(this.redis);
     return this.toResponse(user);
   }
 

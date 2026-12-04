@@ -435,7 +435,7 @@ export class DoctorAvailabilityService {
 
   async getMatrixForAllDoctors() {
     const doctors = await this.prisma.doctor.findMany({
-      where: { isActive: true },
+      where: { isActive: true, user: { status: 'ACTIVE' } },
       select: {
         id: true,
         doctorCode: true,

@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   Logger,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bull';
@@ -317,11 +318,13 @@ export class AuthService {
   }
 
   async logout(userId: string, sessionId?: string) {
-    await this.redisService.del(
-      sessionId
-        ? this.refreshTokenKey(userId, sessionId)
-        : `refresh_token:${userId}`,
-    );
+    const tokenKey = sessionId
+      ? this.refreshTokenKey(userId, sessionId)
+      : `refresh_token:${userId}`;
+    await this.redisService.del(tokenKey);
+    if (sessionId) {
+      await this.redisService.del(`${tokenKey}:prev`);
+    }
     return { message: 'auth.logout_success' };
   }
 
@@ -377,9 +380,19 @@ export class AuthService {
     };
   }
 
-  async refreshToken(userId: string, presentedToken: string) {
+  async refreshToken(
+    userId: string,
+    presentedToken: string,
+    fallbackTokens: string[] = [],
+  ) {
+    let payload: {
+      sub: string;
+      email: string;
+      sid?: string;
+      tokenType: string;
+    };
     try {
-      const payload = this.jwtService.verify<{
+      payload = this.jwtService.verify<{
         sub: string;
         email: string;
         sid?: string;
@@ -387,74 +400,116 @@ export class AuthService {
       }>(presentedToken, {
         secret: this.configService.getOrThrow<string>('JWT_SECRET'),
       });
-      if (payload.tokenType !== 'refresh' || payload.sub !== userId) {
-        throw new Error('Invalid refresh token');
-      }
-      const tokenKey = payload.sid
-        ? this.refreshTokenKey(userId, payload.sid)
-        : `refresh_token:${userId}`;
-      const storedToken = await this.redisService.get(tokenKey);
-      const previousKey = `${tokenKey}:prev`;
-      // Token vừa được thay thế vẫn hợp lệ thêm ít phút: nhiều tab / nhiều request
-      // refresh cùng lúc không làm nhau bị đăng xuất.
-      const isRecentlyRotated =
-        !!payload.sid &&
-        !!storedToken &&
-        storedToken !== presentedToken &&
-        (await this.redisService.get(previousKey)) === presentedToken;
-      if (
-        !storedToken ||
-        (storedToken !== presentedToken && !isRecentlyRotated)
-      ) {
-        throw new Error('Refresh session not found');
-      }
-
-      // Migrate a legacy single-session token without forcing the user out.
-      const sessionId = payload.sid ?? randomBytes(24).toString('hex');
-      let refreshToken: string;
-      if (!payload.sid) {
-        refreshToken = this.signRefreshToken(
-          payload.sub,
-          payload.email,
-          sessionId,
-        );
-        await this.redisService.set(
-          this.refreshTokenKey(userId, sessionId),
-          refreshToken,
-          REFRESH_TOKEN_TTL_SECONDS,
-        );
-        await this.redisService.del(tokenKey);
-      } else if (isRecentlyRotated) {
-        // Request đến sau trong cùng đợt: trả token mới nhất, không xoay thêm vòng nữa
-        refreshToken = storedToken;
-      } else {
-        // Gia hạn trượt: còn dùng app thì phiên còn sống thêm 7 ngày
-        refreshToken = this.signRefreshToken(
-          payload.sub,
-          payload.email,
-          sessionId,
-        );
-        await this.redisService.set(
-          previousKey,
-          presentedToken,
-          REFRESH_TOKEN_ROTATION_GRACE_SECONDS,
-        );
-        await this.redisService.set(
-          tokenKey,
-          refreshToken,
-          REFRESH_TOKEN_TTL_SECONDS,
-        );
-      }
-      const [accessToken, user] = await Promise.all([
-        Promise.resolve(
-          this.signAccessToken(payload.sub, payload.email, sessionId),
-        ),
-        this.me(payload.sub),
-      ]);
-      return { accessToken, refreshToken, user };
     } catch {
       throw new UnauthorizedException('auth.refresh_expired');
     }
+
+    if (payload.tokenType !== 'refresh' || payload.sub !== userId) {
+      throw new UnauthorizedException('auth.refresh_expired');
+    }
+
+    const tokenKey = payload.sid
+      ? this.refreshTokenKey(userId, payload.sid)
+      : `refresh_token:${userId}`;
+    const storedToken = await this.redisService.get(tokenKey);
+    const previousKey = `${tokenKey}:prev`;
+    const candidateTokens = [
+      presentedToken,
+      ...fallbackTokens.filter((token) => token && token !== presentedToken),
+    ];
+
+    if (!storedToken) {
+      // Redis mất kết nối tạm thời: trả 503 để frontend giữ phiên và thử lại,
+      // không trả 401 gây đăng xuất oan.
+      if (this.redisService.isTemporarilyUnavailable?.()) {
+        throw new ServiceUnavailableException('auth.session_store_unavailable');
+      }
+      throw new UnauthorizedException('auth.refresh_expired');
+    }
+
+    const exactMatchedToken = candidateTokens.find(
+      (token) => token === storedToken,
+    );
+    const previousToken =
+      !exactMatchedToken && payload.sid
+        ? await this.redisService.get(previousKey)
+        : null;
+    // Token vừa được thay thế vẫn hợp lệ thêm ít phút: nhiều tab / nhiều request
+    // refresh cùng lúc không làm nhau bị đăng xuất.
+    const isRecentlyRotated =
+      Boolean(!exactMatchedToken && payload.sid && previousToken) &&
+      candidateTokens.includes(previousToken!);
+
+    if (!exactMatchedToken && !isRecentlyRotated) {
+      throw new UnauthorizedException('auth.refresh_expired');
+    }
+
+    const activePresentedToken = exactMatchedToken ?? presentedToken;
+
+    // Kiểm tra trạng thái tài khoản trước khi xoay token; chỉ trả 401 khi
+    // tài khoản thực sự không tồn tại hoặc bị khóa, lỗi DB tạm thời trả 503.
+    let user: Awaited<ReturnType<AuthService['me']>>;
+    try {
+      user = await this.me(payload.sub);
+    } catch (error) {
+      if (error instanceof UnauthorizedException) {
+        throw error;
+      }
+      this.logger.warn(
+        `Transient error loading user profile during token refresh for [${userId}]: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      throw new ServiceUnavailableException('auth.refresh_temporarily_failed');
+    }
+
+    if (user.status && user.status !== 'ACTIVE') {
+      throw new UnauthorizedException('auth.account_inactive');
+    }
+
+    // Migrate a legacy single-session token without forcing the user out.
+    const sessionId = payload.sid ?? randomBytes(24).toString('hex');
+    let refreshToken: string;
+    if (!payload.sid) {
+      refreshToken = this.signRefreshToken(
+        payload.sub,
+        payload.email,
+        sessionId,
+      );
+      await this.redisService.set(
+        this.refreshTokenKey(userId, sessionId),
+        refreshToken,
+        REFRESH_TOKEN_TTL_SECONDS,
+      );
+      await this.redisService.del(tokenKey);
+    } else if (isRecentlyRotated) {
+      // Request đến sau trong cùng đợt: trả token mới nhất, không xoay thêm vòng nữa
+      refreshToken = storedToken;
+    } else {
+      // Gia hạn trượt: còn dùng app thì phiên còn sống thêm 7 ngày
+      refreshToken = this.signRefreshToken(
+        payload.sub,
+        payload.email,
+        sessionId,
+      );
+      await this.redisService.set(
+        previousKey,
+        activePresentedToken,
+        REFRESH_TOKEN_ROTATION_GRACE_SECONDS,
+      );
+      await this.redisService.set(
+        tokenKey,
+        refreshToken,
+        REFRESH_TOKEN_TTL_SECONDS,
+      );
+    }
+
+    const accessToken = this.signAccessToken(
+      payload.sub,
+      payload.email,
+      sessionId,
+    );
+    return { accessToken, refreshToken, user };
   }
 
   async verifyOtp({ email: emailInput, otp }: VerifyOtpDto) {

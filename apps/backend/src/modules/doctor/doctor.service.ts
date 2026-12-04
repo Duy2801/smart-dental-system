@@ -7,12 +7,15 @@ import {
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcryptjs';
 import { uploadImageBuffer } from '../../common/cloudinary';
+import {
+  DOCTOR_CATALOG_CACHE_PREFIX,
+  invalidateDoctorVisibilityCaches,
+} from '../../common/doctor-cache';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { CreateDoctorDto } from './dto/create-doctor-dto';
 import { UpdateDoctorDto } from './dto/update-doctor-dto';
 
-const doctorCachePrefix = 'catalog:doctors:';
 const doctorCacheTtlSeconds = 10 * 60;
 
 /** 'public': API không cần đăng nhập; 'staff': trang quản trị */
@@ -45,6 +48,7 @@ export class DoctorService {
   async listSpecializationNames(): Promise<string[]> {
     const [doctors, specializations] = await Promise.all([
       this.prisma.doctor.findMany({
+        where: { isActive: true, user: { status: 'ACTIVE' } },
         distinct: ['specialization'],
         select: { specialization: true },
       }),
@@ -187,7 +191,7 @@ export class DoctorService {
     view: 'full' | 'summary' = 'full',
     audience: DoctorAudience = 'staff',
   ) {
-    const cacheKey = `${doctorCachePrefix}list:${JSON.stringify({
+    const cacheKey = `${DOCTOR_CATALOG_CACHE_PREFIX}v2:list:${JSON.stringify({
       serviceId: serviceId ?? '',
       specializationId: specializationId ?? '',
       view,
@@ -210,6 +214,7 @@ export class DoctorService {
 
         const where = {
           isActive: true,
+          user: { status: 'ACTIVE' as const },
           ...(targetSpecializationId
             ? {
                 specializations: {
@@ -254,7 +259,7 @@ export class DoctorService {
 
   async getDoctorById(id: string, audience: DoctorAudience = 'staff') {
     const doctor = await this.redis.rememberJson(
-      `${doctorCachePrefix}detail:${audience}:${id}`,
+      `${DOCTOR_CATALOG_CACHE_PREFIX}v2:detail:${audience}:${id}`,
       doctorCacheTtlSeconds,
       () =>
         this.prisma.doctor.findUnique({
@@ -263,7 +268,11 @@ export class DoctorService {
         }),
     );
 
-    if (!doctor) {
+    if (
+      !doctor ||
+      (audience === 'public' &&
+        (!doctor.isActive || doctor.user?.status !== 'ACTIVE'))
+    ) {
       throw new NotFoundException(`Doctor with id ${id} not found`);
     }
 
@@ -386,6 +395,6 @@ export class DoctorService {
   }
 
   private invalidateCache() {
-    return this.redis.delByPrefix(doctorCachePrefix);
+    return invalidateDoctorVisibilityCaches(this.redis);
   }
 }

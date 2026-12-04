@@ -12,12 +12,14 @@ type RefreshPayload = {
   sub: string;
   email: string;
   sid?: string;
+  iat?: number;
   tokenType: 'refresh';
 };
 
 type RefreshRequest = Request & {
   user?: RefreshPayload;
   refreshToken?: string;
+  fallbackRefreshTokens?: string[];
 };
 
 @Injectable()
@@ -37,38 +39,69 @@ export class RefreshTokenGuard implements CanActivate {
     );
   }
 
-  private getRefreshToken(request: Request): string | undefined {
-    // Try httpOnly cookie first
-    const cookies = (request as { cookies?: unknown }).cookies;
-    if (cookies && typeof cookies === 'object') {
-      const token = (cookies as Record<string, unknown>).refreshToken;
-      if (typeof token === 'string') return token;
-    }
+  private extractCandidateTokens(request: Request): string[] {
+    const candidates: string[] = [];
 
-    // Fall back to Authorization: Bearer <token> header (used by frontend)
     const authHeader = request.headers.authorization;
     if (authHeader?.startsWith('Bearer ')) {
-      return authHeader.slice(7);
+      const bearer = authHeader.slice(7).trim();
+      if (bearer) candidates.push(bearer);
     }
 
-    return undefined;
+    const cookies = (request as { cookies?: unknown }).cookies;
+    if (cookies && typeof cookies === 'object') {
+      const cookieToken = (cookies as Record<string, unknown>).refreshToken;
+      if (typeof cookieToken === 'string') {
+        const trimmed = cookieToken.trim();
+        if (trimmed && !candidates.includes(trimmed)) {
+          candidates.push(trimmed);
+        }
+      }
+    }
+
+    return candidates;
   }
 
   canActivate(context: ExecutionContext) {
     const request = context.switchToHttp().getRequest<RefreshRequest>();
-    const token = this.getRefreshToken(request);
-    if (!token) throw new UnauthorizedException('auth.refresh_required');
+    const candidates = this.extractCandidateTokens(request);
+    if (candidates.length === 0) {
+      throw new UnauthorizedException('auth.refresh_required');
+    }
 
-    try {
-      const payload = this.jwt.verify(token, {
-        secret: this.config.getOrThrow<string>('JWT_SECRET'),
-      }) as unknown;
-      if (!this.isRefreshPayload(payload)) throw new Error('Wrong token type');
-      request.user = payload;
-      request.refreshToken = token;
-      return true;
-    } catch {
+    const secret = this.config.getOrThrow<string>('JWT_SECRET');
+    const verified: { token: string; payload: RefreshPayload }[] = [];
+
+    for (const token of candidates) {
+      try {
+        const payload = this.jwt.verify(token, { secret }) as unknown;
+        if (this.isRefreshPayload(payload)) {
+          verified.push({ token, payload });
+        }
+      } catch {
+        // Bỏ qua token hết hạn/cũ nếu nguồn còn lại (cookie hoặc Bearer) vẫn hợp lệ
+      }
+    }
+
+    if (verified.length === 0) {
       throw new UnauthorizedException('auth.refresh_expired');
     }
+
+    // Ưu tiên refresh token mới hơn (iat lớn hơn) để tránh cookie cũ đè token mới
+    // hoặc ngược lại khi trình duyệt chặn Set-Cookie cross-site / mở nhiều tab.
+    verified.sort((a, b) => (b.payload.iat ?? 0) - (a.payload.iat ?? 0));
+
+    const primary = verified[0];
+    request.user = primary.payload;
+    request.refreshToken = primary.token;
+    request.fallbackRefreshTokens = verified
+      .slice(1)
+      .filter(
+        (entry) =>
+          entry.payload.sub === primary.payload.sub &&
+          entry.payload.sid === primary.payload.sid,
+      )
+      .map((entry) => entry.token);
+    return true;
   }
 }

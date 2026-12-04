@@ -3,6 +3,7 @@ export { default as loginReducer } from "./loginSlice";
 export {
   login,
   logout,
+  updateUser,
   updateAccessToken,
   updateSessionTokens,
 } from "./loginSlice";

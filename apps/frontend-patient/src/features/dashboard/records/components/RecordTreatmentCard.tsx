@@ -825,9 +825,16 @@ export function RecordTreatmentCard({
 
                   <div className="bg-white p-3.5 rounded-xl border border-slate-200 space-y-1">
                     <strong className="text-slate-900 block font-bold">Chi phí dịch vụ bước này:</strong>
-                    <p className="text-base font-black font-mono text-[#1996e0]">
-                      {formatMoney(selectedStep.serviceCost)}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <p className="text-base font-black font-mono text-[#1996e0]">
+                        {formatMoney(selectedStep.serviceCost)}
+                      </p>
+                      {selectedStep.date && (
+                        <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 border border-slate-200 px-2 py-0.5 text-[11px] font-semibold text-slate-600 font-mono">
+                          📅 {selectedStep.date}
+                        </span>
+                      )}
+                    </div>
                     <p className="text-[11px] text-slate-500">
                       Trạng thái thanh toán:{" "}
                       <strong

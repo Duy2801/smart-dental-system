@@ -325,7 +325,11 @@ export const getHomeServices = async () => {
 export const getHomeDoctors = async () => {
   const response = await api.get<unknown>('/doctors');
   return getResponseItems<DoctorDto>(response.data)
-    .filter(doctor => doctor.isActive !== false && doctor.user?.status !== 'INACTIVE')
+    .filter(
+      doctor =>
+        doctor.isActive !== false &&
+        (!doctor.user?.status || doctor.user.status === 'ACTIVE'),
+    )
     .map(mapDoctor);
 };
 

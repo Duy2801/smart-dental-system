@@ -59,10 +59,11 @@ export function useAppointmentOptionsBaseQuery(
   return useQuery({
     queryKey: appointmentQueryKeys.optionsBase(params),
     queryFn: () => getAppointmentOptions(params),
-    staleTime: 5 * 60 * 1000,
-    gcTime: 60 * 60 * 1000,
+    staleTime: 30 * 1000,
+    gcTime: 10 * 60 * 1000,
     placeholderData: (previousData) => previousData,
-    refetchOnWindowFocus: false,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
   });
 }
 

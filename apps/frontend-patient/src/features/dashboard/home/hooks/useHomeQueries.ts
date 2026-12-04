@@ -45,9 +45,10 @@ export function useHomeDoctorsQuery(enabled = true) {
     queryKey: homeQueryKeys.doctors(),
     queryFn: getHomeDoctors,
     enabled,
-    staleTime: 10 * 60 * 1000,
-    gcTime: 60 * 60 * 1000,
-    refetchOnWindowFocus: false,
+    staleTime: 30 * 1000,
+    gcTime: 10 * 60 * 1000,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
   });
 }
 
@@ -56,9 +57,10 @@ export function useDoctorDetailQuery(id: string) {
     queryKey: homeQueryKeys.doctorDetail(id),
     queryFn: () => getDoctorDetail(id),
     enabled: Boolean(id),
-    staleTime: 10 * 60 * 1000,
-    gcTime: 60 * 60 * 1000,
-    refetchOnWindowFocus: false,
+    staleTime: 30 * 1000,
+    gcTime: 10 * 60 * 1000,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
   });
 }
 

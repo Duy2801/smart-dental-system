@@ -4,6 +4,7 @@ import { apiLogout } from "@/features/auth/api";
 import { ROUTES } from "@/features/dashboard/common/routes";
 import apiClient from "@/lib/axios";
 import { logout, useAppDispatch } from "@/providers";
+import store from "@/providers/store";
 
 const authCookies = [
   "access_token",
@@ -55,6 +56,8 @@ export function useLogout() {
   const router = useRouter();
 
   function handleLogout() {
+    const currentToken = store.getState().login.accessToken || undefined;
+
     // 1. Immediately clear Redux store, cache, and auth tokens (0ms UI lag)
     dispatch(logout());
     queryClient.clear();
@@ -63,8 +66,8 @@ export function useLogout() {
     // 2. Perform fast client-side redirect to home screen
     router.replace(ROUTES.home);
 
-    // 3. Fire-and-forget backend apiLogout request
-    void apiLogout().catch((error) => {
+    // 3. Fire-and-forget backend apiLogout request using captured token so server revokes Redis session
+    void apiLogout(currentToken).catch((error) => {
       console.warn("Server logout request error:", error);
     });
   }
